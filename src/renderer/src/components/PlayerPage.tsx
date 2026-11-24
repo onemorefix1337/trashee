@@ -29,7 +29,8 @@ import {
   SimilarIcon,
   ThumbDownIcon,
   VolumeIcon,
-  WaveIcon
+  WaveIcon,
+  BypassIcon
 } from './Icons'
 import ArtistLinks from './ArtistLinks'
 import LikeButton from './LikeButton'
@@ -115,6 +116,7 @@ export default function PlayerPage(): JSX.Element {
   const shuffle = usePlayer((s) => s.shuffle)
   const repeat = usePlayer((s) => s.repeat)
   const wave = usePlayer((s) => s.wave !== null)
+  const isBypassed = usePlayer((s) => s.isBypassed)
   const error = usePlayer((s) => s.error)
 
   if (!track) {
@@ -180,17 +182,27 @@ export default function PlayerPage(): JSX.Element {
               exit={{ opacity: 0, y: -12, filter: 'blur(6px)' }}
               transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
             >
-              {wave ? (
-                <span className="badge">Моя волна</span>
-              ) : (
-                <button
-                  className="badge wave-return"
-                  onClick={() => void returnToWave()}
-                  disabled={loading}
-                >
-                  <WaveIcon size={13} /> Вернуться на Мою волну
-                </button>
-              )}
+              <div className="player-badges">
+                {wave ? (
+                  <span className="badge">Моя волна</span>
+                ) : (
+                  <button
+                    className="badge wave-return"
+                    onClick={() => void returnToWave()}
+                    disabled={loading}
+                  >
+                    <WaveIcon size={13} /> Вернуться на Мою волну
+                  </button>
+                )}
+                {isBypassed && (
+                  <span
+                    className="badge bypass-badge"
+                    title="Воспроизводится оригинальный поток через обход РКН"
+                  >
+                    <BypassIcon size={12} /> РКН Bypass
+                  </span>
+                )}
+              </div>
               <h2 className="track-title">
                 {track.title}
                 {track.version && <span className="version"> {track.version}</span>}

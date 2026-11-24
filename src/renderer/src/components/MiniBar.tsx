@@ -3,13 +3,14 @@ import { AnimatePresence, motion } from 'motion/react'
 import { artistNames, coverUrl } from '../lib/cover'
 import { currentTrack, next, previous, toggle, usePlayer } from '../store/player'
 import Marquee from './Marquee'
-import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './Icons'
+import { NextIcon, PauseIcon, PlayIcon, PrevIcon, BypassIcon } from './Icons'
 
 export default function MiniBar({ onOpen }: { onOpen: () => void }): JSX.Element | null {
   const track = usePlayer(currentTrack)
   const playing = usePlayer((s) => s.playing)
   const position = usePlayer((s) => s.position)
   const duration = usePlayer((s) => s.duration)
+  const isBypassed = usePlayer((s) => s.isBypassed)
   if (!track) return null
 
   const cover = coverUrl(track, '100x100')
@@ -50,7 +51,14 @@ export default function MiniBar({ onOpen }: { onOpen: () => void }): JSX.Element
             exit={{ opacity: 0, x: -12 }}
             transition={{ duration: 0.2 }}
           >
-            <Marquee className="title">{track.title}</Marquee>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <Marquee className="title">{track.title}</Marquee>
+              {isBypassed && (
+                <span className="bypass-pill" title="Обход РКН">
+                  <BypassIcon size={10} /> РКН
+                </span>
+              )}
+            </div>
             <Marquee className="artist">{artistNames(track)}</Marquee>
           </motion.div>
         </AnimatePresence>

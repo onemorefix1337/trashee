@@ -1,11 +1,27 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { YandexMusic } from './client'
 import { decryptFrom } from './decrypt'
-import { serveFile, type StreamSource, type TrackCache } from './cache.ts'
+import {
+  serveFile,
+  type StreamSource,
+  type TrackCache,
+  type Cached as DiskCached
+} from './cache.ts'
 import type { FileInfo, Quality } from '../../shared/types'
 import { fallbackManager } from '../audio/fallback'
 
 const INFO_TTL_MS = 10 * 60 * 1000
+
+const fallbackDir = (): string => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { app } = require('electron')
+    return join(app.getPath('userData'), 'cache', 'fallback')
+  } catch {
+    return join(process.cwd(), 'cache', 'fallback')
+  }
+}
 
 const MIME: Record<string, string> = {
   mp3: 'audio/mpeg',
@@ -28,6 +44,7 @@ interface Cached {
 export class TrackStreamer {
   private cache = new Map<string, Cached>()
   private files: TrackCache | null = null
+  private inFlightFallback = new Map<string, Promise<DiskCached | null>>()
   quality: Quality = 'hq'
   private readonly fetchFn: typeof fetch
 
@@ -36,6 +53,68 @@ export class TrackStreamer {
     fetchFn?: typeof fetch
   ) {
     this.fetchFn = fetchFn ?? globalThis.fetch
+  }
+
+  private async getOrDownloadFallback(
+    trackId: string,
+    artist: string,
+    title: string,
+    targetDurationMs?: number,
+    forceUncensored = false
+  ): Promise<DiskCached | null> {
+    const dir = fallbackDir()
+    // 1. Check if already cached on disk
+    const cachedCandidate = ['webm', 'm4a', 'mp3', 'opus', 'aac']
+      .map((ext) => ({ ext, file: join(dir, `${trackId}.${ext}`) }))
+      .find((c) => existsSync(c.file))
+
+    if (cachedCandidate) {
+      try {
+        const size = statSync(cachedCandidate.file).size
+        if (size > 10000) return { ...cachedCandidate, size, place: 'stream' }
+      } catch {
+        // Re-download if read fails
+      }
+    }
+
+    // 2. Check if already in flight
+    let downloadPromise = this.inFlightFallback.get(trackId)
+    if (!downloadPromise) {
+      downloadPromise = (async () => {
+        const fallback = await fallbackManager.resolveFallback(
+          trackId,
+          artist,
+          title,
+          targetDurationMs,
+          forceUncensored
+        )
+        if (!fallback?.url) return null
+
+        mkdirSync(dir, { recursive: true })
+        const ext = fallback.codec === 'opus' ? 'webm' : fallback.codec === 'aac' ? 'm4a' : 'mp3'
+        const targetFile = join(dir, `${trackId}.${ext}`)
+        const tmpFile = join(dir, `${trackId}.tmp`)
+
+        const res = await this.fetchFn(fallback.url)
+        if (!res.ok && res.status !== 206) {
+          throw new Error(`Fallback fetch failed: ${res.status}`)
+        }
+        const buf = Buffer.from(await res.arrayBuffer())
+        if (buf.length < 10000) {
+          throw new Error(`Fallback file too small: ${buf.length}`)
+        }
+        writeFileSync(tmpFile, buf)
+        renameSync(tmpFile, targetFile)
+        return { file: targetFile, size: buf.length, ext, place: 'stream' as const }
+      })()
+      this.inFlightFallback.set(trackId, downloadPromise)
+    }
+
+    try {
+      return await downloadPromise
+    } finally {
+      this.inFlightFallback.delete(trackId)
+    }
   }
 
   /** Tracks found on disk are played from there instead of the network. */
@@ -92,31 +171,14 @@ export class TrackStreamer {
 
     if (isExplicitWanted && artist && title) {
       try {
-        const fallback = await fallbackManager.resolveFallback(
+        const cached = await this.getOrDownloadFallback(
           trackId,
           artist,
           title,
           targetDurationMs,
           true
         )
-        if (fallback?.url) {
-          const upstream = await this.fetchFn(fallback.url, {
-            headers: range ? { Range: range } : {}
-          })
-          if (upstream.ok || upstream.status === 206) {
-            const headers = new Headers({
-              'Content-Type': MIME[fallback.codec] ?? 'audio/webm',
-              'Accept-Ranges': 'bytes',
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges'
-            })
-            for (const name of ['content-length', 'content-range']) {
-              const value = upstream.headers.get(name)
-              if (value) headers.set(name, value)
-            }
-            return new Response(upstream.body, { status: upstream.status, headers })
-          }
-        }
+        if (cached) return serveFile(cached, range)
       } catch (err) {
         console.warn('[TrackStreamer] Uncensored fallback attempt failed, trying Yandex:', err)
       }
@@ -154,31 +216,14 @@ export class TrackStreamer {
       // Automatic RKN & geo-block fallback: if Yandex fails, attempt fallback
       if (artist && title) {
         try {
-          const fallback = await fallbackManager.resolveFallback(
+          const cached = await this.getOrDownloadFallback(
             trackId,
             artist,
             title,
             targetDurationMs,
             false
           )
-          if (fallback?.url) {
-            const upstream = await this.fetchFn(fallback.url, {
-              headers: range ? { Range: range } : {}
-            })
-            if (upstream.ok || upstream.status === 206) {
-              const headers = new Headers({
-                'Content-Type': MIME[fallback.codec] ?? 'audio/webm',
-                'Accept-Ranges': 'bytes',
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges'
-              })
-              for (const name of ['content-length', 'content-range']) {
-                const value = upstream.headers.get(name)
-                if (value) headers.set(name, value)
-              }
-              return new Response(upstream.body, { status: upstream.status, headers })
-            }
-          }
+          if (cached) return serveFile(cached, range)
         } catch (fbErr) {
           console.error('[TrackStreamer] RKN Fallback failed:', fbErr)
         }

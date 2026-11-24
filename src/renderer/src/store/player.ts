@@ -31,6 +31,7 @@ export interface PlayerState {
   error: string | null
   /** Counts seeks, so whoever shows the position elsewhere (Discord) knows to refresh it. */
   seeks: number
+  isBypassed: boolean
 }
 
 // The next track is fetched in the background from the middle of the current one at the latest.
@@ -121,7 +122,8 @@ let state: PlayerState = {
   wave: null,
   likedIds: new Set(),
   error: null,
-  seeks: 0
+  seeks: 0,
+  isBypassed: false
 }
 
 const listeners = new Set<() => void>()
@@ -256,6 +258,10 @@ function loadCurrent(): void {
   prefetchedFor = null
   set({ position: 0, duration: track.durationMs / 1000, error: null })
   const artist = track.artists?.map((a) => a.name).join(', ') ?? ''
+  const isRknBlocked = track.available === false
+  void window.api.isUncensored(track.id).then((isUnc) => {
+    set({ isBypassed: isUnc || isRknBlocked })
+  })
   const params = new URLSearchParams({
     artist,
     title: track.title,
@@ -292,6 +298,7 @@ export async function replaceWithUncensored(target?: Track): Promise<boolean> {
     return false
   }
   showToast('Оригинал без цензуры найден и активирован')
+  set({ isBypassed: true })
   if (currentTrack(state)?.id === track.id) {
     const curTime = audio.currentTime
     const wasPlaying = !audio.paused
