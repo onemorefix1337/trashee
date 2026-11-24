@@ -23,3 +23,13 @@ test('AudioFallbackManager correctly detects likely censored tracks', () => {
   assert.equal(manager.isLikelyCensored('Кино', 'Группа крови'), true)
   assert.equal(manager.getAlwaysPreferUncensored(), true)
 })
+
+test('AudioFallbackManager resolves direct MP3 stream for censored track', async () => {
+  const manager = new AudioFallbackManager()
+  const result = await manager.resolveFallback('test_track', 'madk1d', 'Барыга', 91000, true)
+  assert.ok(result)
+  assert.equal(result.codec, 'mp3')
+  assert.ok(result.url.startsWith('https://'))
+  assert.equal(result.isUncensored, true)
+  assert.equal(manager.isUncensoredTrack('test_track'), true)
+})

@@ -38,6 +38,37 @@ const KNOWN_CENSORED_PATTERNS = [
   { artist: /face/i, title: /.*/i }
 ]
 
+function cleanTrackString(str: string): string {
+  return str
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+function matchesTrack(
+  candArtist: string,
+  candTitle: string,
+  targetArtist: string,
+  targetTitle: string
+): boolean {
+  const cA = cleanTrackString(candArtist)
+  const cT = cleanTrackString(candTitle)
+  const tA = cleanTrackString(targetArtist)
+  const tT = cleanTrackString(targetTitle)
+
+  const titleMatch = cT.includes(tT) || tT.includes(cT)
+  const artistMatch = cA.includes(tA) || tA.includes(cA)
+  return titleMatch && (artistMatch || cA.length === 0)
+}
+
+function parseDurationStr(str?: string): number | undefined {
+  if (!str) return undefined
+  const parts = str.split(':').map(Number)
+  if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000
+  if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000
+  return undefined
+}
+
 export class AudioFallbackManager {
   private ytdl = new Ytdl()
   private cachePath: string
@@ -85,6 +116,12 @@ export class AudioFallbackManager {
     try {
       if (existsSync(this.cachePath)) {
         this.mappings = JSON.parse(readFileSync(this.cachePath, 'utf-8'))
+        // Evict slow or dead googlevideo links so they re-resolve to fast direct MP3 streams
+        for (const [id, m] of Object.entries(this.mappings)) {
+          if (m.url && m.url.includes('googlevideo.com')) {
+            delete this.mappings[id]
+          }
+        }
       }
     } catch {
       this.mappings = {}
@@ -117,7 +154,61 @@ export class AudioFallbackManager {
   }
 
   /**
-   * Searches YouTube Music for the original/explicit track audio stream
+   * Fast direct MP3 resolver from high-speed aggregators (320kbps, direct Russian CDN, no TSPU degradation)
+   */
+  private async searchDirectAudio(
+    artist: string,
+    title: string,
+    targetDurationMs?: number
+  ): Promise<{ url: string; durationMs?: number } | null> {
+    try {
+      const q = encodeURIComponent(`${artist} ${title}`)
+      const res = await fetch(`https://rus.hitmotop.com/search?q=${q}`, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        },
+        signal: AbortSignal.timeout(5000)
+      })
+      if (!res.ok) return null
+      const html = await res.text()
+      const items = html.split('<li class="tracks__item')
+      for (let i = 1; i < items.length; i++) {
+        const item = items[i]
+        const metaMatch = item.match(/data-musmeta='([^']+)'/)
+        if (!metaMatch) continue
+        try {
+          const meta = JSON.parse(metaMatch[1])
+          if (!meta.url) continue
+
+          const durMatch = item.match(/<div class="track__fulltime">([0-9:]+)<\/div>/)
+          const durMs = durMatch ? parseDurationStr(durMatch[1]) : undefined
+
+          if (!matchesTrack(meta.artist, meta.title, artist, title)) continue
+
+          if (targetDurationMs && durMs && Math.abs(durMs - targetDurationMs) > 15000) {
+            continue
+          }
+
+          let fullUrl = meta.url
+          if (fullUrl.startsWith('/')) fullUrl = `https://rus.hitmotop.com${fullUrl}`
+          return {
+            url: fullUrl,
+            durationMs: durMs
+          }
+        } catch {
+          // Continue to next item
+        }
+      }
+    } catch (err) {
+      console.warn('[AudioFallback] Direct audio search failed, will try alternative:', err)
+    }
+    return null
+  }
+
+  /**
+   * Searches for original/uncensored/unblocked track audio stream.
+   * Priority: Direct 320kbps MP3 CDN -> YouTube Music / Ytdl.
    */
   async resolveFallback(
     trackId: string,
@@ -130,11 +221,39 @@ export class AudioFallbackManager {
     if (cached?.url && cached.expiresAt && cached.expiresAt > Date.now()) {
       return {
         url: cached.url,
-        codec: 'mp4',
-        bitrate: 128,
+        codec: cached.url.endsWith('.mp3') || cached.videoId.startsWith('direct_') ? 'mp3' : 'mp4',
+        bitrate: 320,
         videoId: cached.videoId,
         isUncensored: cached.isUncensored
       }
+    }
+
+    // 1. Try high-speed direct MP3 CDN first (instant download, 320kbps, unaffected by YouTube TSPU blocks)
+    try {
+      const direct = await this.searchDirectAudio(artist, title, targetDurationMs)
+      if (direct?.url) {
+        const expiresAt = Date.now() + 24 * 60 * 60 * 1000
+        this.mappings[trackId] = {
+          videoId: `direct_${trackId}`,
+          url: direct.url,
+          expiresAt,
+          artist,
+          title,
+          isUncensored: forceUncensored || this.isLikelyCensored(artist, title)
+        }
+        this.save()
+
+        return {
+          url: direct.url,
+          codec: 'mp3',
+          bitrate: 320,
+          durationMs: direct.durationMs,
+          videoId: `direct_${trackId}`,
+          isUncensored: this.mappings[trackId].isUncensored
+        }
+      }
+    } catch (err) {
+      console.warn('[AudioFallback] Fast direct MP3 fallback failed, falling back to YouTube:', err)
     }
 
     try {

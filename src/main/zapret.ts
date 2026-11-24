@@ -31,7 +31,7 @@ export class ZapretManager {
   private config: ZapretConfig = { ...DEFAULT_CONFIG }
   private configFile: string
   private isRunning = false
-  private onStateChangeCallback?: (running: boolean, proxyUrl: string | null) => void
+  private listeners = new Set<(running: boolean, proxyUrl: string | null) => void>()
 
   constructor(customConfigPath?: string) {
     if (customConfigPath) {
@@ -64,8 +64,20 @@ export class ZapretManager {
     }
   }
 
-  onStateChange(cb: (running: boolean, proxyUrl: string | null) => void): void {
-    this.onStateChangeCallback = cb
+  private notifyListeners(): void {
+    const url = this.getProxyUrl()
+    for (const cb of this.listeners) {
+      try {
+        cb(this.isRunning, url)
+      } catch (err) {
+        console.error('[ZapretManager] Listener error:', err)
+      }
+    }
+  }
+
+  onStateChange(cb: (running: boolean, proxyUrl: string | null) => void): () => void {
+    this.listeners.add(cb)
+    return () => this.listeners.delete(cb)
   }
 
   getScriptPath(): string {
@@ -90,11 +102,15 @@ export class ZapretManager {
 
   async checkRunning(): Promise<boolean> {
     const script = this.getScriptPath()
+    const wasRunning = this.isRunning
     try {
       const { stdout } = await execFileAsync(script, ['status'])
       this.isRunning = stdout.includes('RUNNING')
     } catch {
       this.isRunning = false
+    }
+    if (this.isRunning !== wasRunning) {
+      this.notifyListeners()
     }
     return this.isRunning
   }
@@ -132,10 +148,11 @@ export class ZapretManager {
         await execAsync(cmd)
       }
 
-      this.onStateChangeCallback?.(true, this.getProxyUrl())
+      this.notifyListeners()
       return { success: true }
     } catch (err: unknown) {
       this.isRunning = false
+      this.notifyListeners()
       const msg = err instanceof Error ? err.message : String(err)
       return { success: false, error: msg }
     }
@@ -164,10 +181,11 @@ export class ZapretManager {
 
       await execFileAsync(script, ['stop-socks'])
       this.isRunning = false
-      this.onStateChangeCallback?.(false, null)
+      this.notifyListeners()
       return { success: true }
     } catch (err: unknown) {
       this.isRunning = false
+      this.notifyListeners()
       const msg = err instanceof Error ? err.message : String(err)
       return { success: false, error: msg }
     }
@@ -187,7 +205,9 @@ export class ZapretManager {
   }
 
   async autoStartIfEnabled(): Promise<void> {
-    if (this.config.enabled) {
+    // Check if daemon is already running from previous instance
+    await this.checkRunning()
+    if (this.config.enabled && !this.isRunning) {
       await this.start(this.config.mode)
     }
   }

@@ -95,7 +95,15 @@ export class TrackStreamer {
         const targetFile = join(dir, `${trackId}.${ext}`)
         const tmpFile = join(dir, `${trackId}.tmp`)
 
-        const res = await this.fetchFn(fallback.url)
+        const headers: Record<string, string> = {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        }
+        if (fallback.url.includes('hitmotop')) {
+          headers['Referer'] = 'https://rus.hitmotop.com/'
+        }
+
+        const res = await this.fetchFn(fallback.url, { headers })
         if (!res.ok && res.status !== 206) {
           throw new Error(`Fallback fetch failed: ${res.status}`)
         }
