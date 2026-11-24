@@ -2300,7 +2300,9 @@ html[data-platform='linux'] .sidebar {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
 }
 .share-alt-btn:hover {
   background: var(--surface-hover);

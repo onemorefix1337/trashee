@@ -70,8 +70,8 @@ function Row({
         damping: 30,
         delay: Math.min(index, STAGGER_ROWS) * STAGGER_SECONDS
       }}
-      whileTap={track.available ? { scale: 0.985 } : undefined}
-      onClick={() => track.available && onPlay(index)}
+      whileTap={{ scale: 0.985 }}
+      onClick={() => onPlay(index)}
     >
       <div className="thumb">
         {cover && <img src={cover} alt="" loading="lazy" />}
@@ -81,6 +81,12 @@ function Row({
         <div className="title">
           {track.title}
           {track.version && <span className="version"> {track.version}</span>}
+          {!track.available && (
+            <span className="version" title="Заблокировано РКН, воспроизводится через зеркало">
+              {' '}
+              (зеркало)
+            </span>
+          )}
         </div>
         <div className="artist">
           <ArtistLinks artists={track.artists} />

@@ -255,7 +255,13 @@ function loadCurrent(): void {
   if (!track) return
   prefetchedFor = null
   set({ position: 0, duration: track.durationMs / 1000, error: null })
-  audio.src = `trashee-media://track/${track.id}`
+  const artist = track.artists?.map((a) => a.name).join(', ') ?? ''
+  const params = new URLSearchParams({
+    artist,
+    title: track.title,
+    durationMs: String(track.durationMs ?? 0)
+  })
+  audio.src = `trashee-media://track/${track.id}?${params.toString()}`
   getAnalyser()
   audio.play().catch(onPlayRejected)
   publishMetadata(track)
@@ -274,24 +280,32 @@ function handleFailure(): void {
   if (consecutiveErrors < MAX_CONSECUTIVE_ERRORS) setTimeout(() => void next(false), 800)
 }
 
-/** Streams an alternative uncensored audio source for the current track. */
-export function playCustomStream(url: string, sourceName: string): void {
-  const track = currentTrack(state)
-  if (!track) return
-  prefetchedFor = null
-  set({ position: 0, error: null, loading: true })
-  audio.src = url
-  getAnalyser()
-  audio
-    .play()
-    .then(() => {
-      set({ playing: true, loading: false })
-      showToast(`Слушаем без цензуры: ${sourceName}`)
+/** Searches and replaces the track with its original uncensored explicit version. */
+export async function replaceWithUncensored(target?: Track): Promise<boolean> {
+  const track = target ?? currentTrack(state)
+  if (!track) return false
+  const artist = track.artists?.map((a) => a.name).join(', ') ?? ''
+  showToast('Ищем оригинал без цензуры…')
+  const success = await window.api.markUncensored(track.id, artist, track.title)
+  if (!success) {
+    showToast('Не удалось найти оригинал без цензуры')
+    return false
+  }
+  showToast('Оригинал без цензуры найден и активирован')
+  if (currentTrack(state)?.id === track.id) {
+    const curTime = audio.currentTime
+    const wasPlaying = !audio.paused
+    const params = new URLSearchParams({
+      artist,
+      title: track.title,
+      durationMs: String(track.durationMs ?? 0),
+      t: String(Date.now())
     })
-    .catch((err) => {
-      onPlayRejected(err)
-      showToast(`Не удалось запустить стрим с ${sourceName}`)
-    })
+    audio.src = `trashee-media://track/${track.id}?${params.toString()}`
+    audio.currentTime = curTime
+    if (wasPlaying) void audio.play().catch(onPlayRejected)
+  }
+  return true
 }
 
 function jump(index: number): void {

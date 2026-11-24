@@ -3,6 +3,7 @@ import type { YandexMusic } from './client'
 import { decryptFrom } from './decrypt'
 import { serveFile, type StreamSource, type TrackCache } from './cache.ts'
 import type { FileInfo, Quality } from '../../shared/types'
+import { fallbackManager } from '../audio/fallback'
 
 const INFO_TTL_MS = 10 * 60 * 1000
 
@@ -13,7 +14,10 @@ const MIME: Record<string, string> = {
   flac: 'audio/flac',
   'aac-mp4': 'audio/mp4',
   'he-aac-mp4': 'audio/mp4',
-  'flac-mp4': 'audio/mp4'
+  'flac-mp4': 'audio/mp4',
+  opus: 'audio/webm',
+  webm: 'audio/webm',
+  mp4: 'audio/mp4'
 }
 
 interface Cached {
@@ -70,17 +74,60 @@ export class TrackStreamer {
   }
 
   async handle(request: Request): Promise<Response> {
-    const trackId = new URL(request.url).pathname.replace(/^\//, '')
-    try {
-      const range = request.headers.get('range')
-      const onDisk = this.files?.find(trackId, this.quality)
-      if (onDisk) return serveFile(onDisk, range)
+    const url = new URL(request.url)
+    const trackId = url.pathname.replace(/^\//, '')
+    const artist = url.searchParams.get('artist') ?? ''
+    const title = url.searchParams.get('title') ?? ''
+    const targetDurationMs = Number(url.searchParams.get('durationMs')) || undefined
 
+    const range = request.headers.get('range')
+    const onDisk = this.files?.find(trackId, this.quality)
+    if (onDisk) return serveFile(onDisk, range)
+
+    // Check if user requested or configured uncensored original version
+    const isExplicitWanted =
+      fallbackManager.isUncensoredTrack(trackId) ||
+      (fallbackManager.getAlwaysPreferUncensored() &&
+        fallbackManager.isLikelyCensored(artist, title))
+
+    if (isExplicitWanted && artist && title) {
+      try {
+        const fallback = await fallbackManager.resolveFallback(
+          trackId,
+          artist,
+          title,
+          targetDurationMs,
+          true
+        )
+        if (fallback?.url) {
+          const upstream = await this.fetchFn(fallback.url, {
+            headers: range ? { Range: range } : {}
+          })
+          if (upstream.ok || upstream.status === 206) {
+            const headers = new Headers({
+              'Content-Type': MIME[fallback.codec] ?? 'audio/webm',
+              'Accept-Ranges': 'bytes',
+              'Access-Control-Allow-Origin': '*',
+              'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges'
+            })
+            for (const name of ['content-length', 'content-range']) {
+              const value = upstream.headers.get(name)
+              if (value) headers.set(name, value)
+            }
+            return new Response(upstream.body, { status: upstream.status, headers })
+          }
+        }
+      } catch (err) {
+        console.warn('[TrackStreamer] Uncensored fallback attempt failed, trying Yandex:', err)
+      }
+    }
+
+    try {
       const info = await this.info(trackId)
       const upstream = await this.fetchFn(info.url, { headers: range ? { Range: range } : {} })
       if (!upstream.ok && upstream.status !== 206) {
         this.cache.delete(`${trackId}:${this.quality}`)
-        return new Response(null, { status: 502 })
+        throw new Error(`Upstream returned ${upstream.status}`)
       }
 
       // The renderer reads the audio through Web Audio (visualizer, later the equalizer), which is silent for
@@ -104,6 +151,38 @@ export class TrackStreamer {
       }
       return new Response(body, { status: upstream.status, headers })
     } catch (error) {
+      // Automatic RKN & geo-block fallback: if Yandex fails, attempt fallback
+      if (artist && title) {
+        try {
+          const fallback = await fallbackManager.resolveFallback(
+            trackId,
+            artist,
+            title,
+            targetDurationMs,
+            false
+          )
+          if (fallback?.url) {
+            const upstream = await this.fetchFn(fallback.url, {
+              headers: range ? { Range: range } : {}
+            })
+            if (upstream.ok || upstream.status === 206) {
+              const headers = new Headers({
+                'Content-Type': MIME[fallback.codec] ?? 'audio/webm',
+                'Accept-Ranges': 'bytes',
+                'Access-Control-Allow-Origin': '*',
+                'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges'
+              })
+              for (const name of ['content-length', 'content-range']) {
+                const value = upstream.headers.get(name)
+                if (value) headers.set(name, value)
+              }
+              return new Response(upstream.body, { status: upstream.status, headers })
+            }
+          }
+        } catch (fbErr) {
+          console.error('[TrackStreamer] RKN Fallback failed:', fbErr)
+        }
+      }
       return new Response(String(error), { status: 502 })
     }
   }

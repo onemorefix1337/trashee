@@ -24,6 +24,7 @@ import { TrackCache, safeFileName } from './yandex/cache.ts'
 import { OfflineLibrary } from './yandex/offline.ts'
 import { OPEN_SOURCES } from './lyrics/open-sources'
 import { clearToken, loadToken, saveToken } from './store'
+import { fallbackManager } from './audio/fallback'
 
 const STREAM_CACHE_LIMIT = 400 * 1024 * 1024
 const LIKED_OFFLINE_LIMIT = 500
@@ -260,6 +261,27 @@ export function registerIpc(getPlayerWindow: () => BrowserWindow | null): void {
   )
   ipcMain.handle('settings:set-quality', (_, quality: Quality) => {
     streamer.quality = quality
+  })
+
+  /* ---------- censorship bypass & fallback ---------- */
+
+  ipcMain.handle(
+    'uncensored:mark',
+    async (_, trackId: string, artist: string, title: string): Promise<boolean> => {
+      return fallbackManager.markAsUncensored(trackId, artist, title)
+    }
+  )
+
+  ipcMain.handle('uncensored:is', (_, trackId: string): boolean => {
+    return fallbackManager.isUncensoredTrack(trackId)
+  })
+
+  ipcMain.handle('uncensored:set-prefer', (_, enabled: boolean): void => {
+    fallbackManager.setAlwaysPreferUncensored(enabled)
+  })
+
+  ipcMain.handle('uncensored:get-prefer', (): boolean => {
+    return fallbackManager.getAlwaysPreferUncensored()
   })
 
   /* ---------- caching, offline collections, saving a track as a file ---------- */

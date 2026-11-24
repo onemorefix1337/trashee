@@ -10,6 +10,7 @@ import { openShareDialog } from '../store/share'
 import {
   dislikeTrack,
   enqueueNext,
+  replaceWithUncensored,
   startWaveAfterCurrent,
   toggleLike,
   usePlayer
@@ -45,6 +46,7 @@ function itemsFor(track: Track, isLiked: boolean): Item[] {
       run: () => void startWaveAfterCurrent(`track:${track.id}`)
     },
     { label: 'Поделиться', run: () => openShareDialog(track) },
+    { label: 'Оригинал без цензуры', run: () => void replaceWithUncensored(track) },
     { label: 'Играть дальше', run: () => enqueueNext([track]) },
     { label: 'Добавить в плейлист', run: () => openPlaylistPicker(track) },
     { label: 'Скачать файл', run: () => void downloadTrackFile(track) }

@@ -152,6 +152,12 @@ const api = {
   setCloseToTray: (value: boolean): void => ipcRenderer.send('settings:set-close-to-tray', value),
   setQuality: (quality: Quality): Promise<void> =>
     ipcRenderer.invoke('settings:set-quality', quality),
+  markUncensored: (trackId: string, artist: string, title: string): Promise<boolean> =>
+    ipcRenderer.invoke('uncensored:mark', trackId, artist, title),
+  isUncensored: (trackId: string): Promise<boolean> => ipcRenderer.invoke('uncensored:is', trackId),
+  setPreferUncensored: (enabled: boolean): Promise<void> =>
+    ipcRenderer.invoke('uncensored:set-prefer', enabled),
+  getPreferUncensored: (): Promise<boolean> => ipcRenderer.invoke('uncensored:get-prefer'),
 
   prefetch: (id: string): Promise<void> => ipcRenderer.invoke('cache:prefetch', id),
   cacheInfo: (): Promise<CacheInfo> => ipcRenderer.invoke('cache:info'),

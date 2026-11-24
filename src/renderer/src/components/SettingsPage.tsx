@@ -511,8 +511,10 @@ export default function SettingsPage({
   const { sync, pairing, startPairing, stopPairing } = useSyncSettings()
   // Discord needs an application registered by whoever builds the app; without one the row stays hidden.
   const [discordAvailable, setDiscordAvailable] = useState(false)
+  const [preferUncensored, setPreferUncensored] = useState(false)
   useEffect(() => {
     void window.api.discordAvailable().then(setDiscordAvailable)
+    void window.api.getPreferUncensored().then(setPreferUncensored)
   }, [])
   const miniVisible = useMiniVisible()
   const miniAnchor = useMiniAnchor()
@@ -545,6 +547,19 @@ export default function SettingsPage({
             options={QUALITY_OPTIONS}
             value={quality}
             onChange={(value) => updateSettings({ quality: value })}
+          />
+        </Row>
+        <Row
+          title="Оригиналы без цензуры"
+          hint="Автоматически заменяет замученные и подвергнутые цензуре слова в треках на оригинальные Explicit-мастеры без купюр."
+        >
+          <Switch
+            label="Оригиналы без цензуры"
+            checked={preferUncensored}
+            onChange={(checked) => {
+              setPreferUncensored(checked)
+              void window.api.setPreferUncensored(checked)
+            }}
           />
         </Row>
         <Row title="Скорость" hint="Тон остаётся прежним.">
