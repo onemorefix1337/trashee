@@ -26,7 +26,8 @@
   "dependencies": {
     "@distube/ytdl-core": "^5.2.1",
     "@electron-toolkit/preload": "^3.0.2",
-    "@electron-toolkit/utils": "^4.0.0"
+    "@electron-toolkit/utils": "^4.0.0",
+    "socks-proxy-agent": "^10.1.0"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.1",

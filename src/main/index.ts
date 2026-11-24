@@ -12,6 +12,7 @@ import { registerUpdater } from './updater'
 import { MIN_SIZE, loadWindowBounds, trackWindowBounds } from './window-state'
 import { coverResponse } from './yandex/stream'
 import { startProxyBypassMonitor } from './proxy'
+import { zapretManager } from './zapret'
 
 const SCHEME = 'trashee-media'
 
@@ -47,6 +48,7 @@ let mainWindow: BrowserWindow | null = null
 let quitting = false
 app.on('before-quit', () => {
   quitting = true
+  void zapretManager.stop()
 })
 
 function createWindow(): void {
@@ -122,6 +124,7 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
 
   startProxyBypassMonitor()
+  void zapretManager.autoStartIfEnabled()
   app.setAsDefaultProtocolClient('trashee')
 
   protocol.handle(SCHEME, (request) =>

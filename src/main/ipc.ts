@@ -25,6 +25,7 @@ import { OfflineLibrary } from './yandex/offline.ts'
 import { OPEN_SOURCES } from './lyrics/open-sources'
 import { clearToken, loadToken, saveToken } from './store'
 import { fallbackManager } from './audio/fallback'
+import { zapretManager, type ZapretStatus } from './zapret'
 
 const STREAM_CACHE_LIMIT = 400 * 1024 * 1024
 const LIKED_OFFLINE_LIMIT = 500
@@ -282,6 +283,31 @@ export function registerIpc(getPlayerWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle('uncensored:get-prefer', (): boolean => {
     return fallbackManager.getAlwaysPreferUncensored()
+  })
+
+  /* ---------- zapret DPI bypass ---------- */
+
+  zapretManager.onStateChange((_, proxyUrl) => {
+    fallbackManager.setProxy(proxyUrl)
+  })
+
+  ipcMain.handle('zapret:status', (): ZapretStatus => {
+    return zapretManager.getStatus()
+  })
+
+  ipcMain.handle(
+    'zapret:start',
+    async (_, mode?: 'local' | 'system'): Promise<{ success: boolean; error?: string }> => {
+      return zapretManager.start(mode)
+    }
+  )
+
+  ipcMain.handle('zapret:stop', async (): Promise<{ success: boolean; error?: string }> => {
+    return zapretManager.stop()
+  })
+
+  ipcMain.handle('zapret:set-mode', async (_, mode: 'local' | 'system'): Promise<void> => {
+    await zapretManager.setMode(mode)
   })
 
   /* ---------- caching, offline collections, saving a track as a file ---------- */

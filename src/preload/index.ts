@@ -158,6 +158,19 @@ const api = {
   setPreferUncensored: (enabled: boolean): Promise<void> =>
     ipcRenderer.invoke('uncensored:set-prefer', enabled),
   getPreferUncensored: (): Promise<boolean> => ipcRenderer.invoke('uncensored:get-prefer'),
+  zapretStatus: (): Promise<{
+    enabled: boolean
+    mode: 'local' | 'system'
+    running: boolean
+    port: number
+    error?: string
+  }> => ipcRenderer.invoke('zapret:status'),
+  zapretStart: (mode?: 'local' | 'system'): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('zapret:start', mode),
+  zapretStop: (): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('zapret:stop'),
+  zapretSetMode: (mode: 'local' | 'system'): Promise<void> =>
+    ipcRenderer.invoke('zapret:set-mode', mode),
 
   prefetch: (id: string): Promise<void> => ipcRenderer.invoke('cache:prefetch', id),
   cacheInfo: (): Promise<CacheInfo> => ipcRenderer.invoke('cache:info'),

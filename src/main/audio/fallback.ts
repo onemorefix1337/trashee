@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Ytdl } from '@distube/ytdl-core'
+import { setGlobalDispatcher, ProxyAgent } from 'undici'
 
 export interface FallbackAudioStream {
   url: string
@@ -42,6 +43,7 @@ export class AudioFallbackManager {
   private cachePath: string
   private mappings: Record<string, StoredMapping> = {}
   private alwaysPreferUncensored = false
+  private activeProxyUrl: string | null = null
 
   constructor(customPath?: string) {
     if (customPath) {
@@ -56,6 +58,27 @@ export class AudioFallbackManager {
       }
     }
     this.load()
+  }
+
+  setProxy(proxyUrl: string | null): void {
+    this.activeProxyUrl = proxyUrl
+    if (proxyUrl) {
+      try {
+        const dispatcher = new ProxyAgent(proxyUrl)
+        setGlobalDispatcher(dispatcher)
+        this.ytdl = new Ytdl({
+          fetch: (input, init) => fetch(input, { ...init, dispatcher })
+        })
+      } catch (err) {
+        console.error('[AudioFallback] Failed to set proxy dispatcher:', err)
+      }
+    } else {
+      this.ytdl = new Ytdl()
+    }
+  }
+
+  getProxy(): string | null {
+    return this.activeProxyUrl
   }
 
   private load(): void {
@@ -125,22 +148,27 @@ export class AudioFallbackManager {
         ]
 
         for (const query of queries) {
-          const res = await fetch('https://music.youtube.com/youtubei/v1/search', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20240101.01.00' } },
-              query
+          try {
+            const res = await fetch('https://music.youtube.com/youtubei/v1/search', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20240101.01.00' } },
+                query
+              }),
+              signal: AbortSignal.timeout(6000)
             })
-          })
 
-          if (!res.ok) continue
-          const data = await res.json()
-          const text = JSON.stringify(data)
-          const match = text.match(/"videoId":"([^"]+)"/)
-          if (match && match[1]) {
-            videoId = match[1]
-            break
+            if (!res.ok) continue
+            const data = await res.json()
+            const text = JSON.stringify(data)
+            const match = text.match(/"videoId":"([^"]+)"/)
+            if (match && match[1]) {
+              videoId = match[1]
+              break
+            }
+          } catch {
+            // Try next query
           }
         }
       }
