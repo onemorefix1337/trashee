@@ -1,7 +1,8 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Account, DeviceCode } from '../../../shared/types'
 import { formatTime } from '../lib/cover'
+import { isTauri, rustAuth } from '../lib/tauri-bridge'
 import Logo from './Logo'
 
 const WORDMARK = 'trashee'
@@ -13,6 +14,9 @@ export default function Login({ onDone }: { onDone: (account: Account) => void }
   const [expiresAt, setExpiresAt] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const [copied, setCopied] = useState(false)
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualInput, setManualInput] = useState('')
+  const completedRef = useRef(false)
 
   useEffect(
     () =>
@@ -39,18 +43,57 @@ export default function Login({ onDone }: { onDone: (account: Account) => void }
     setTimeout(() => setCopied(false), 1500)
   }
 
+  const formatAuthError = (e: unknown): string => {
+    const raw =
+      typeof e === 'string'
+        ? e
+        : e instanceof Error
+          ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+          : ''
+    return raw || 'Не удалось войти'
+  }
+
   const login = async (): Promise<void> => {
+    completedRef.current = false
     setBusy(true)
     setError(null)
     try {
-      onDone(await window.api.login())
+      const account = await window.api.login()
+      if (!completedRef.current) {
+        completedRef.current = true
+        onDone(account)
+      }
     } catch (e) {
-      const message =
-        e instanceof Error
-          ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-          : ''
-      setError(message || 'Не удалось войти')
+      if (completedRef.current) return
+      setError(formatAuthError(e))
       setCode(null)
+      setBusy(false)
+    }
+  }
+
+  const openBrowserOauth = async (): Promise<void> => {
+    try {
+      const url = await rustAuth.oauthUrl()
+      await window.api.openExternal(url)
+      setManualOpen(true)
+    } catch (e) {
+      setError(formatAuthError(e))
+    }
+  }
+
+  const submitManual = async (): Promise<void> => {
+    const val = manualInput.trim()
+    if (!val) return
+    setBusy(true)
+    setError(null)
+    try {
+      const account = await rustAuth.submitToken(val)
+      if (!completedRef.current) {
+        completedRef.current = true
+        onDone(account)
+      }
+    } catch (e) {
+      setError(formatAuthError(e))
       setBusy(false)
     }
   }
@@ -134,6 +177,28 @@ export default function Login({ onDone }: { onDone: (account: Account) => void }
               Отмена
             </button>
           </motion.div>
+        ) : isTauri && busy ? (
+          <motion.div
+            key="oauth-webview"
+            className="login-code"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+          >
+            <p className="muted">Войдите в Яндекс в открывшемся окне</p>
+            <p className="muted small waiting">
+              Ждём завершения входа
+              <span className="dots" />
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button className="chip" onClick={() => void openBrowserOauth()}>
+                Открыть в браузере
+              </button>
+              <button className="ghost" onClick={cancel}>
+                Отмена
+              </button>
+            </div>
+          </motion.div>
         ) : (
           <motion.button
             key="login"
@@ -151,6 +216,66 @@ export default function Login({ onDone }: { onDone: (account: Account) => void }
           </motion.button>
         )}
       </AnimatePresence>
+
+      {isTauri && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 8,
+            marginTop: 8
+          }}
+        >
+          {!manualOpen ? (
+            <button className="ghost" style={{ fontSize: 12 }} onClick={() => setManualOpen(true)}>
+              Войти через браузер / по токену
+            </button>
+          ) : (
+            <form
+              onSubmit={(ev) => {
+                ev.preventDefault()
+                void submitManual()
+              }}
+              style={{
+                display: 'flex',
+                gap: 6,
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                justifyContent: 'center'
+              }}
+            >
+              <input
+                type="text"
+                value={manualInput}
+                onChange={(ev) => setManualInput(ev.target.value)}
+                placeholder="Вставьте токен (y0_...) или URL"
+                style={{
+                  padding: '7px 12px',
+                  borderRadius: 999,
+                  border: '1px solid var(--line)',
+                  background: 'var(--surface)',
+                  color: 'var(--text)',
+                  fontSize: 12,
+                  width: 240,
+                  outline: 'none'
+                }}
+              />
+              <button className="chip" type="submit" disabled={!manualInput.trim()}>
+                Войти
+              </button>
+              <button
+                className="ghost"
+                type="button"
+                style={{ fontSize: 12 }}
+                onClick={() => void openBrowserOauth()}
+              >
+                Открыть OAuth
+              </button>
+            </form>
+          )}
+        </div>
+      )}
 
       <AnimatePresence>
         {error && (

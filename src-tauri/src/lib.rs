@@ -27,22 +27,56 @@ use storage::{
     clear_cache_place, clear_token, dir_size_and_count, downloads_dir, read_token, safe_file_name,
     save_token,
 };
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
-use tokio::sync::RwLock;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tokio::sync::{oneshot, RwLock};
 use types::{
-    Account, AppInfo, AudioPlayerState, CacheInfo, Collection, CollectionRef, DeviceCode, Lyrics,
+    Account, AppInfo, AudioPlayerState, CacheInfo, Collection, CollectionRef, Lyrics,
     LyricsQuery, OfflineState, Pin, PlaylistInfo, PresenceInfo, Quality, Restore, Track, WaveBatch,
     ZapretStatus,
 };
 use yandex::{
-    build_yandex_http_client, poll_device_token, request_device_code, PollTokenResult,
+    build_yandex_http_client, extract_oauth_error, extract_oauth_token, oauth_authorize_url,
     YandexMusicClient,
 };
+
+const OAUTH_WINDOW_LABEL: &str = "oauth-login";
+const OAUTH_FRAGMENT_SCRIPT: &str = r#"(function(){
+  var sent = false;
+  function check(){
+    if (sent) return;
+    try {
+      var h = window.location.hash || '';
+      var s = window.location.search || '';
+      var src = h + '&' + s;
+      var mTok = src.match(/(?:^|[#&?])access_token=([^&]+)/);
+      if (mTok && mTok[1]) {
+        sent = true;
+        window.location.replace('https://trashee-oauth.invalid/?token=' + encodeURIComponent(decodeURIComponent(mTok[1])));
+        return;
+      }
+      var mErr = h.match(/(?:^|[#&])error=([^&]+)/);
+      if (mErr && mErr[1]) {
+        sent = true;
+        window.location.replace('https://trashee-oauth.invalid/?' + h.replace(/^#/, ''));
+      }
+    } catch (_) {}
+  }
+  check();
+  window.addEventListener('hashchange', check);
+  setInterval(check, 100);
+})();"#;
+
+fn close_oauth_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(OAUTH_WINDOW_LABEL) {
+        let _ = win.close();
+    }
+}
 
 pub struct AppState {
     http: Client,
     api: RwLock<Option<YandexMusicClient>>,
     login_cancelled: AtomicBool,
+    login_tx: std::sync::Mutex<Option<oneshot::Sender<Result<String, String>>>>,
     close_to_tray: AtomicBool,
     quitting: AtomicBool,
     audio: NativeAudioEngine,
@@ -55,6 +89,12 @@ pub struct AppState {
 }
 
 impl AppState {
+    fn resolve_login(&self, res: Result<String, String>) {
+        if let Some(tx) = self.login_tx.lock().unwrap().take() {
+            let _ = tx.send(res);
+        }
+    }
+
     async fn require_api(&self) -> Result<YandexMusicClient, String> {
         self.api
             .read()
@@ -312,29 +352,110 @@ async fn auth_restore(state: State<'_, AppState>) -> Result<Restore, String> {
 #[tauri::command]
 async fn auth_login(app: AppHandle, state: State<'_, AppState>) -> Result<Account, String> {
     state.login_cancelled.store(false, Ordering::SeqCst);
-    let code: DeviceCode = request_device_code(&state.http).await?;
-    let _ = app.emit("auth:code", code.clone());
-    let deadline =
-        std::time::Instant::now() + std::time::Duration::from_secs(code.expires_in);
-    while std::time::Instant::now() < deadline {
-        if state.login_cancelled.load(Ordering::SeqCst) {
-            return Err("Вход отменён".to_string());
+    state.resolve_login(Err("Вход перезапущен".to_string()));
+    close_oauth_window(&app);
+
+    let (tx, mut rx) = oneshot::channel::<Result<String, String>>();
+    *state.login_tx.lock().unwrap() = Some(tx);
+
+    let url_parsed: tauri::Url = oauth_authorize_url()
+        .parse()
+        .map_err(|e| format!("Invalid OAuth URL: {e}"))?;
+    let app_nav = app.clone();
+    let builder = WebviewWindowBuilder::new(
+        &app,
+        OAUTH_WINDOW_LABEL,
+        WebviewUrl::External(url_parsed),
+    )
+    .title("Вход в Яндекс")
+    .inner_size(480.0, 680.0)
+    .min_inner_size(400.0, 520.0)
+    .center()
+    .incognito(true)
+    .enable_clipboard_access()
+    .focused(true)
+    .initialization_script(OAUTH_FRAGMENT_SCRIPT)
+    .on_navigation(move |url| {
+        let raw = url.as_str();
+        if let Some(tok) = extract_oauth_token(raw) {
+            app_nav.state::<AppState>().resolve_login(Ok(tok));
+            return false;
         }
-        tokio::time::sleep(std::time::Duration::from_secs(code.interval)).await;
-        match poll_device_token(&state.http, &code.device_code).await? {
-            PollTokenResult::Token(tok) => {
-                let _ = save_token(&tok);
-                return state.sign_in(tok).await;
-            }
-            PollTokenResult::Pending => {}
+        if let Some(err) = extract_oauth_error(raw) {
+            app_nav.state::<AppState>().resolve_login(Err(err));
+            return false;
         }
+        url.host_str() != Some("trashee-oauth.invalid")
+    });
+
+    if let Err(e) = builder.build() {
+        *state.login_tx.lock().unwrap() = None;
+        return Err(format!("Не удалось открыть окно входа: {e}"));
     }
-    Err("Время подтверждения истекло".to_string())
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+    let token_res = loop {
+        tokio::select! {
+            res = &mut rx => {
+                break res.unwrap_or_else(|_| Err("Вход отменён".to_string()));
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {
+                if state.login_cancelled.load(Ordering::SeqCst) {
+                    break Err("Вход отменён".to_string());
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    break Err("Время ожидания входа истекло".to_string());
+                }
+                if let Some(win) = app.get_webview_window(OAUTH_WINDOW_LABEL) {
+                    if let Ok(cur_url) = win.url() {
+                        let raw = cur_url.as_str();
+                        if let Some(tok) = extract_oauth_token(raw) {
+                            break Ok(tok);
+                        }
+                        if let Some(err) = extract_oauth_error(raw) {
+                            break Err(err);
+                        }
+                    }
+                } else {
+                    break Err("Окно входа закрыто".to_string());
+                }
+            }
+        }
+    };
+
+    *state.login_tx.lock().unwrap() = None;
+    close_oauth_window(&app);
+
+    let tok = token_res?;
+    let _ = save_token(&tok);
+    state.sign_in(tok).await
 }
 
 #[tauri::command]
-fn auth_cancel(state: State<'_, AppState>) {
+async fn auth_submit_token(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    token_or_url: String,
+) -> Result<Account, String> {
+    let tok = extract_oauth_token(&token_or_url)
+        .ok_or_else(|| "Не удалось распознать токен или ссылку после входа".to_string())?;
+    let acc = state.sign_in(tok.clone()).await?;
+    let _ = save_token(&tok);
+    close_oauth_window(&app);
+    state.resolve_login(Ok(tok));
+    Ok(acc)
+}
+
+#[tauri::command]
+fn auth_oauth_url() -> String {
+    oauth_authorize_url()
+}
+
+#[tauri::command]
+fn auth_cancel(app: AppHandle, state: State<'_, AppState>) {
     state.login_cancelled.store(true, Ordering::SeqCst);
+    state.resolve_login(Err("Вход отменён".to_string()));
+    close_oauth_window(&app);
 }
 
 #[tauri::command]
@@ -993,6 +1114,7 @@ pub fn run() {
                 http,
                 api: RwLock::new(None),
                 login_cancelled: AtomicBool::new(false),
+                login_tx: std::sync::Mutex::new(None),
                 close_to_tray: AtomicBool::new(!cfg!(target_os = "linux")),
                 quitting: AtomicBool::new(false),
                 audio,
@@ -1043,7 +1165,14 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == tray::MAIN_WINDOW_LABEL {
+            if window.label() == OAUTH_WINDOW_LABEL {
+                if let WindowEvent::Destroyed = event {
+                    window
+                        .app_handle()
+                        .state::<AppState>()
+                        .resolve_login(Err("Окно входа закрыто".to_string()));
+                }
+            } else if window.label() == tray::MAIN_WINDOW_LABEL {
                 if let WindowEvent::CloseRequested { .. } = event {
                     let st = window.app_handle().state::<AppState>();
                     if st.close_to_tray.load(Ordering::SeqCst)
@@ -1060,6 +1189,8 @@ pub fn run() {
             get_platform,
             auth_restore,
             auth_login,
+            auth_submit_token,
+            auth_oauth_url,
             auth_cancel,
             auth_logout,
             app_copy,

@@ -79,6 +79,7 @@ pub fn lyrics_sign(track_id: &str) -> (i64, String) {
     (ts, sign)
 }
 
+#[allow(dead_code)]
 fn random_device_id() -> String {
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
     let mut rng = rand::thread_rng();
@@ -87,6 +88,90 @@ fn random_device_id() -> String {
         .collect()
 }
 
+pub fn oauth_authorize_url() -> String {
+    format!("{OAUTH_BASE}/authorize?response_type=token&client_id={CLIENT_ID}")
+}
+
+pub fn extract_oauth_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let is_internal_callback = trimmed.contains("trashee-oauth.invalid");
+    for part in [
+        trimmed.split('#').nth(1),
+        trimmed
+            .split('?')
+            .nth(1)
+            .map(|q| q.split('#').next().unwrap_or(q)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for pair in part.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k == "access_token" || (is_internal_callback && k == "token") {
+                    let decoded = urlencoding::decode(v)
+                        .ok()
+                        .map(|s| s.into_owned())
+                        .unwrap_or_else(|| v.to_string());
+                    if !decoded.is_empty() {
+                        return Some(decoded);
+                    }
+                }
+            }
+        }
+    }
+    if !trimmed.contains("://")
+        && !trimmed.contains(char::is_whitespace)
+        && trimmed.len() >= 16
+    {
+        if !trimmed.contains('=') {
+            return Some(trimmed.to_string());
+        }
+        for pair in trimmed.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k == "access_token" && !v.is_empty() {
+                    return urlencoding::decode(v)
+                        .ok()
+                        .map(|s| s.into_owned())
+                        .or_else(|| Some(v.to_string()));
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn extract_oauth_error(raw: &str) -> Option<String> {
+    let is_internal_callback = raw.contains("trashee-oauth.invalid");
+    let check_part = if is_internal_callback {
+        raw.split('?')
+            .nth(1)
+            .map(|q| q.split('#').next().unwrap_or(q))
+            .or_else(|| raw.split('#').nth(1))
+    } else {
+        raw.split('#').nth(1)
+    }?;
+    let mut err_code: Option<String> = None;
+    let mut err_desc: Option<String> = None;
+    for pair in check_part.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            let val = urlencoding::decode(v)
+                .ok()
+                .map(|s| s.into_owned())
+                .unwrap_or_else(|| v.to_string());
+            if k == "error" && !val.is_empty() {
+                err_code = Some(val);
+            } else if k == "error_description" && !val.is_empty() {
+                err_desc = Some(val);
+            }
+        }
+    }
+    err_code.map(|code| err_desc.unwrap_or(code))
+}
+
+#[allow(dead_code)]
 pub async fn request_device_code(client: &Client) -> Result<DeviceCode, String> {
     let params = [
         ("client_id", CLIENT_ID),
@@ -116,11 +201,13 @@ pub async fn request_device_code(client: &Client) -> Result<DeviceCode, String> 
     })
 }
 
+#[allow(dead_code)]
 pub enum PollTokenResult {
     Token(String),
     Pending,
 }
 
+#[allow(dead_code)]
 pub async fn poll_device_token(
     client: &Client,
     device_code: &str,
@@ -1293,4 +1380,40 @@ fn normalize_album_info(raw: &Value) -> Option<AlbumInfo> {
         track_count: raw.get("trackCount").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
         kind,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extract_oauth_error, extract_oauth_token};
+
+    #[test]
+    fn extracts_token_from_fragment_url() {
+        let tok = extract_oauth_token(
+            "https://music.yandex.ru/#access_token=y0_AgAAAABtestToken123&token_type=bearer&expires_in=31536000",
+        );
+        assert_eq!(tok.as_deref(), Some("y0_AgAAAABtestToken123"));
+    }
+
+    #[test]
+    fn extracts_token_from_internal_callback_and_raw() {
+        let tok = extract_oauth_token("https://trashee-oauth.invalid/?token=y0_abc%2Bdef");
+        assert_eq!(tok.as_deref(), Some("y0_abc+def"));
+        assert_eq!(
+            extract_oauth_token("  y0_AgAAAABrawToken9999  ").as_deref(),
+            Some("y0_AgAAAABrawToken9999")
+        );
+        assert_eq!(extract_oauth_token("access_token=y0_shortparam1234&expires_in=1").as_deref(), Some("y0_shortparam1234"));
+    }
+
+    #[test]
+    fn extracts_oauth_fragment_error() {
+        assert_eq!(
+            extract_oauth_error("https://music.yandex.ru/#error=access_denied&error_description=User%20denied"),
+            Some("User denied".to_string())
+        );
+        assert_eq!(
+            extract_oauth_error("https://passport.yandex.ru/auth?error=something"),
+            None
+        );
+    }
 }

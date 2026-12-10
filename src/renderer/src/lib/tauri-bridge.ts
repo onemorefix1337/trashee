@@ -68,6 +68,12 @@ function onTauriEvent<T>(name: string, cb: (payload: T) => void): () => void {
   }
 }
 
+export const rustAuth = {
+  submitToken: (tokenOrUrl: string): Promise<Account> =>
+    invoke('auth_submit_token', { tokenOrUrl }),
+  oauthUrl: (): Promise<string> => invoke('auth_oauth_url')
+}
+
 export const rustAudio = {
   syncQueue: (snapshot: Omit<RustQueueSnapshot, 'account'>): Promise<void> =>
     invoke('player_sync_queue', snapshot),
