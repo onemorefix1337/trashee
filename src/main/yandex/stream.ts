@@ -157,6 +157,10 @@ export class TrackStreamer {
       info = await api.fileInfo(trackId, this.quality, 'encraw')
     }
     this.cache.set(key, { info, expires: Date.now() + INFO_TTL_MS })
+    if (this.cache.size > 200) {
+      const oldest = this.cache.keys().next().value
+      if (oldest !== undefined) this.cache.delete(oldest)
+    }
     return info
   }
 
@@ -169,7 +173,7 @@ export class TrackStreamer {
 
     const range = request.headers.get('range')
     const onDisk = this.files?.find(trackId, this.quality)
-    if (onDisk) return serveFile(onDisk, range)
+    if (onDisk) return serveFile(onDisk, range, request.signal)
 
     // Check if user requested or configured uncensored original version
     const isExplicitWanted =
@@ -186,7 +190,7 @@ export class TrackStreamer {
           targetDurationMs,
           true
         )
-        if (cached) return serveFile(cached, range)
+        if (cached) return serveFile(cached, range, request.signal)
       } catch (err) {
         console.warn('[TrackStreamer] Uncensored fallback attempt failed, trying Yandex:', err)
       }
@@ -194,7 +198,10 @@ export class TrackStreamer {
 
     try {
       const info = await this.info(trackId)
-      const upstream = await this.fetchFn(info.url, { headers: range ? { Range: range } : {} })
+      const upstream = await this.fetchFn(info.url, {
+        headers: range ? { Range: range } : {},
+        signal: request.signal
+      })
       if (!upstream.ok && upstream.status !== 206) {
         this.cache.delete(`${trackId}:${this.quality}`)
         throw new Error(`Upstream returned ${upstream.status}`)
@@ -231,7 +238,7 @@ export class TrackStreamer {
             targetDurationMs,
             false
           )
-          if (cached) return serveFile(cached, range)
+          if (cached) return serveFile(cached, range, request.signal)
         } catch (fbErr) {
           console.error('[TrackStreamer] RKN Fallback failed:', fbErr)
         }
@@ -262,7 +269,7 @@ export async function coverResponse(
     })
   }
   const fetcher = fetchFn ?? globalThis.fetch
-  const upstream = await fetcher(`https://${uri.replace('%%', size)}`)
+  const upstream = await fetcher(`https://${uri.replace('%%', size)}`, { signal: request.signal })
   return new Response(upstream.body, {
     status: upstream.status,
     headers: {

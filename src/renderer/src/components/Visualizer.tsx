@@ -27,17 +27,20 @@ export default function Visualizer(): JSX.Element {
     let width = 0
     let height = 0
     let rgb = '255, 255, 255'
+    let cachedFill: CanvasGradient | null = null
+    let cachedFillKey = ''
     let frame = 0
     let raf = 0
 
     const resize = (): void => {
-      const ratio = window.devicePixelRatio || 1
+      const ratio = Math.min(window.devicePixelRatio || 1, 2)
       const box = element.getBoundingClientRect()
       width = box.width
       height = box.height
       element.width = Math.round(width * ratio)
       element.height = Math.round(height * ratio)
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
+      cachedFill = null
     }
     const observer = new ResizeObserver(resize)
     observer.observe(element)
@@ -50,6 +53,9 @@ export default function Visualizer(): JSX.Element {
     }
 
     const draw = (): void => {
+      raf = 0
+      if (document.hidden) return
+
       const analyser = playing ? getAnalyser() : null
       if (analyser) {
         spectrum ??= new Uint8Array(analyser.frequencyBinCount)
@@ -72,10 +78,15 @@ export default function Visualizer(): JSX.Element {
 
       if (frame++ % 20 === 0) readColor()
       context.clearRect(0, 0, width, height)
-      const fill = context.createLinearGradient(0, height, 0, 0)
-      fill.addColorStop(0, `rgba(${rgb}, 0.4)`)
-      fill.addColorStop(1, `rgba(${rgb}, 0)`)
-      context.fillStyle = fill
+      const fillKey = `${height}:${rgb}`
+      if (!cachedFill || cachedFillKey !== fillKey) {
+        const fill = context.createLinearGradient(0, height, 0, 0)
+        fill.addColorStop(0, `rgba(${rgb}, 0.4)`)
+        fill.addColorStop(1, `rgba(${rgb}, 0)`)
+        cachedFill = fill
+        cachedFillKey = fillKey
+      }
+      context.fillStyle = cachedFill
 
       const step = width / BARS
       const barWidth = Math.max(2, step * 0.62)
@@ -95,10 +106,23 @@ export default function Visualizer(): JSX.Element {
       // Keep animating while playing, and until the bars have fallen back down.
       if (playing || peak > SETTLED) raf = requestAnimationFrame(draw)
     }
-    raf = requestAnimationFrame(draw)
+
+    const onVisibility = (): void => {
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf)
+          raf = 0
+        }
+      } else if (!raf && playing) {
+        raf = requestAnimationFrame(draw)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    if (!document.hidden) raf = requestAnimationFrame(draw)
 
     return () => {
-      cancelAnimationFrame(raf)
+      if (raf) cancelAnimationFrame(raf)
+      document.removeEventListener('visibilitychange', onVisibility)
       observer.disconnect()
     }
   }, [playing])

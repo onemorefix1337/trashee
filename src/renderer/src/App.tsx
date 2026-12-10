@@ -97,6 +97,14 @@ function useSettingsEffects(): void {
     document.documentElement.dataset.motion = motionLevel
   }, [motionLevel])
   useEffect(() => {
+    const syncVisibility = (): void => {
+      document.documentElement.dataset.hidden = document.hidden ? 'true' : 'false'
+    }
+    syncVisibility()
+    document.addEventListener('visibilitychange', syncVisibility)
+    return () => document.removeEventListener('visibilitychange', syncVisibility)
+  }, [])
+  useEffect(() => {
     window.api.setCloseToTray(closeToTrayOn(closeToTray, window.api.platform))
   }, [closeToTray])
   useEffect(() => setSpeed(speed), [speed])

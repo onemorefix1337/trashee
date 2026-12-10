@@ -55,6 +55,10 @@ export async function dominantColor(url: string): Promise<Rgb | null> {
   })
 
   colorCache.set(url, color)
+  if (colorCache.size > 250) {
+    const oldest = colorCache.keys().next().value
+    if (oldest !== undefined) colorCache.delete(oldest)
+  }
   return color
 }
 

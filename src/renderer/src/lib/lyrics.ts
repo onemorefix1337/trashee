@@ -22,6 +22,10 @@ export function loadLyrics(track: Track): Promise<Lyrics> {
     })
     .then((lyrics) => {
       cache.set(track.id, lyrics)
+      if (cache.size > 100) {
+        const oldest = cache.keys().next().value
+        if (oldest !== undefined) cache.delete(oldest)
+      }
       return lyrics
     })
     .finally(() => pending.delete(track.id))

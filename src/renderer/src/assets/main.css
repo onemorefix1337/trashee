@@ -263,9 +263,13 @@ input:focus-visible {
 .ambient span {
   position: absolute;
   border-radius: 50%;
-  background: rgb(var(--accent) / 0.2);
-  filter: blur(90px);
-  opacity: 0.5;
+  background: radial-gradient(
+    circle,
+    rgb(var(--accent) / 0.24) 0%,
+    rgb(var(--accent) / 0.08) 45%,
+    transparent 72%
+  );
+  opacity: 0.55;
   transition: opacity 1.4s ease;
   will-change: transform;
 }
@@ -1952,6 +1956,12 @@ input[type='range'].eq-slider:hover::-webkit-slider-thumb {
 }
 
 /* ---------- animation level from settings ---------- */
+
+html[data-hidden='true'] *,
+html[data-hidden='true'] *::before,
+html[data-hidden='true'] *::after {
+  animation-play-state: paused !important;
+}
 
 [data-motion='off'] {
   transition: none;

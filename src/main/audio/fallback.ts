@@ -257,7 +257,8 @@ export class AudioFallbackManager {
     }
 
     try {
-      let videoId = cached?.videoId
+      let videoId =
+        cached?.videoId && !cached.videoId.startsWith('direct_') ? cached.videoId : undefined
       if (!videoId) {
         // Query YouTube Music for the exact explicit track
         const queries = [

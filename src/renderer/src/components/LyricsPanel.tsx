@@ -20,7 +20,6 @@ const opacityFor = (distance: number): number =>
 export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const [load, setLoad] = useState<Load | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const position = usePlayer((s) => s.position)
   const box = useRef<HTMLDivElement>(null)
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const pausedUntil = useRef(0)
@@ -40,7 +39,7 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const lyrics = cachedLyrics(track.id) ?? own?.lyrics ?? null
   const failed = own?.failed === true
   const lines = lyrics?.synced ?? null
-  const active = lines ? activeLine(lines, position + LYRIC_LEAD_SECONDS) : -1
+  const active = usePlayer((s) => (lines ? activeLine(lines, s.position + LYRIC_LEAD_SECONDS) : -1))
 
   useEffect(() => {
     box.current?.scrollTo({ top: 0 })

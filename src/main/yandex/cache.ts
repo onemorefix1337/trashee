@@ -242,7 +242,11 @@ export class TrackCache {
 }
 
 /** Serves a cached file, honoring a Range header, the way the network path does. */
-export function serveFile(cached: Cached, rangeHeader: string | null): Response {
+export function serveFile(
+  cached: Cached,
+  rangeHeader: string | null,
+  signal?: AbortSignal
+): Response {
   const range = parseRange(rangeHeader, cached.size)
   const headers = new Headers({
     'Content-Type': MIME_BY_EXT[cached.ext] ?? 'audio/mpeg',
@@ -253,8 +257,14 @@ export function serveFile(cached: Cached, rangeHeader: string | null): Response 
   const { start, end } = range ?? { start: 0, end: cached.size - 1 }
   headers.set('Content-Length', String(end - start + 1))
   if (range) headers.set('Content-Range', `bytes ${start}-${end}/${cached.size}`)
-  const stream = Readable.toWeb(
-    createReadStream(cached.file, { start, end })
-  ) as unknown as ReadableStream
+  const nodeStream = createReadStream(cached.file, { start, end })
+  if (signal) {
+    if (signal.aborted) {
+      nodeStream.destroy()
+    } else {
+      signal.addEventListener('abort', () => nodeStream.destroy(), { once: true })
+    }
+  }
+  const stream = Readable.toWeb(nodeStream) as unknown as ReadableStream
   return new Response(stream, { status: range ? 206 : 200, headers })
 }
