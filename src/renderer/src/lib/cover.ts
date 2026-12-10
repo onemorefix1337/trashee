@@ -1,10 +1,16 @@
 import type { Track } from '../../../shared/types'
+import { isTauri } from './tauri-bridge'
+
+const isWindows = typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent)
 
 /** Cover served through the main process (needed to read pixels for the dominant color). */
 export function coverUrl(item: { coverUri?: string } | undefined, size = '400x400'): string | null {
-  return item?.coverUri
-    ? `trashee-media://cover/${encodeURIComponent(item.coverUri)}?size=${size}`
-    : null
+  if (!item?.coverUri) return null
+  const encoded = encodeURIComponent(item.coverUri)
+  if (isTauri && isWindows) {
+    return `http://trashee-media.localhost/cover/${encoded}?size=${size}`
+  }
+  return `trashee-media://cover/${encoded}?size=${size}`
 }
 
 /** Direct public cover URL, for the OS media session which cannot load custom schemes. */

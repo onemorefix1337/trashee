@@ -1,5 +1,6 @@
 import { useEffect, useRef, type JSX } from 'react'
 import { getAnalyser, usePlayer } from '../store/player'
+import { isTauri, rustAudio } from '../lib/tauri-bridge'
 
 const BARS = 72
 const FIRST_BIN = 2
@@ -24,6 +25,7 @@ export default function Visualizer(): JSX.Element {
       return [lo, Math.max(hi, lo + 1)] as const
     })
     let spectrum: Uint8Array<ArrayBuffer> | null = null
+    let rustSpectrum: number[] | null = null
     let width = 0
     let height = 0
     let rgb = '255, 255, 255'
@@ -64,7 +66,7 @@ export default function Visualizer(): JSX.Element {
       }
       lastDraw = now
 
-      const analyser = playing ? getAnalyser() : null
+      const analyser = !isTauri && playing ? getAnalyser() : null
       if (analyser) {
         spectrum ??= new Uint8Array(analyser.frequencyBinCount)
         analyser.getByteFrequencyData(spectrum)
@@ -73,7 +75,9 @@ export default function Visualizer(): JSX.Element {
       let peak = 0
       for (let i = 0; i < BARS; i++) {
         let target = 0
-        if (analyser && spectrum) {
+        if (isTauri && playing && rustSpectrum && i < rustSpectrum.length) {
+          target = rustSpectrum[i] / 255
+        } else if (analyser && spectrum) {
           const [lo, hi] = ranges[i]
           let sum = 0
           for (let bin = lo; bin < hi; bin++) sum += spectrum[bin]
@@ -116,7 +120,19 @@ export default function Visualizer(): JSX.Element {
       if (playing || peak > SETTLED) raf = requestAnimationFrame(draw)
     }
 
+    let unsubSpectrum: (() => void) | null = null
+    if (isTauri) {
+      void rustAudio.setVisualizerActive(playing && !document.hidden)
+      unsubSpectrum = rustAudio.onSpectrum((bars) => {
+        rustSpectrum = bars
+        if (!raf && !document.hidden) raf = requestAnimationFrame(draw)
+      })
+    }
+
     const onVisibility = (): void => {
+      if (isTauri) {
+        void rustAudio.setVisualizerActive(playing && !document.hidden)
+      }
       if (document.hidden) {
         if (raf) {
           cancelAnimationFrame(raf)
@@ -133,6 +149,8 @@ export default function Visualizer(): JSX.Element {
       if (raf) cancelAnimationFrame(raf)
       document.removeEventListener('visibilitychange', onVisibility)
       observer.disconnect()
+      unsubSpectrum?.()
+      if (isTauri) void rustAudio.setVisualizerActive(false)
     }
   }, [playing])
 

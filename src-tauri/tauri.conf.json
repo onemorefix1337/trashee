@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "trashee",
+  "version": "1.2.4",
+  "identifier": "app.trashee",
+  "build": {
+    "beforeDevCommand": "npx vite --config vite.tauri.config.ts",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npx vite build --config vite.tauri.config.ts",
+    "frontendDist": "../dist-tauri"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "trashee",
+        "width": 1160,
+        "height": 760,
+        "minWidth": 820,
+        "minHeight": 580,
+        "resizable": true,
+        "backgroundColor": "#050505",
+        "decorations": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: trashee-media: http://trashee-media.localhost https://trashee-media.localhost https://avatars.yandex.net; media-src 'self' trashee-media: http://trashee-media.localhost https://trashee-media.localhost; connect-src 'self' ipc: http://ipc.localhost trashee-media: http://trashee-media.localhost https://trashee-media.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

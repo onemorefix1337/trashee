@@ -1,0 +1,257 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import type { Api } from '../../../preload/index'
+import type {
+  Account,
+  CacheInfo,
+  Collection,
+  CollectionRef,
+  DeviceCode,
+  Lyrics,
+  LyricsQuery,
+  OfflineState,
+  Pin,
+  PlaylistInfo,
+  Quality,
+  Restore,
+  Track,
+  WaveBatch,
+  WaveEvent
+} from '../../../shared/types'
+import type { PresenceInfo } from '../../../shared/discord'
+import { INITIAL_UPDATE_STATE, type AppInfo } from '../../../shared/update'
+import { initialModelState } from '../../../shared/voice'
+
+export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+export interface RustAudioState {
+  playing: boolean
+  loading: boolean
+  position: number
+  duration: number
+  volume: number
+  speed: number
+  trackId: string | null
+  error: string | null
+  isBypassed: boolean
+  endedSeq: number
+}
+
+export interface RustQueueSnapshot {
+  queue: Track[]
+  index: number
+  shuffle: boolean
+  repeat: 'off' | 'all' | 'one'
+  wave: { sessionId: string; batchId: string } | null
+  account: Account | null
+}
+
+function detectPlatform(): NodeJS.Platform {
+  const ua = navigator.userAgent.toLowerCase()
+  if (ua.includes('windows')) return 'win32'
+  if (ua.includes('mac')) return 'darwin'
+  return 'linux'
+}
+
+function onTauriEvent<T>(name: string, cb: (payload: T) => void): () => void {
+  let unlisten: (() => void) | null = null
+  let cancelled = false
+  void listen<T>(name, (ev) => {
+    if (!cancelled) cb(ev.payload)
+  }).then((fn) => {
+    if (cancelled) fn()
+    else unlisten = fn
+  })
+  return () => {
+    cancelled = true
+    unlisten?.()
+  }
+}
+
+export const rustAudio = {
+  syncQueue: (snapshot: Omit<RustQueueSnapshot, 'account'>): Promise<void> =>
+    invoke('player_sync_queue', snapshot),
+  getSnapshot: (): Promise<RustQueueSnapshot> => invoke('player_get_snapshot'),
+  getState: (): Promise<RustAudioState> => invoke('player_get_state'),
+  playIndex: (index: number): Promise<void> => invoke('player_play_index', { index }),
+  pause: (): Promise<void> => invoke('player_pause'),
+  resume: (): Promise<void> => invoke('player_resume'),
+  stop: (): Promise<void> => invoke('player_stop'),
+  next: (manual: boolean): Promise<void> => invoke('player_next', { manual }),
+  prev: (): Promise<void> => invoke('player_prev'),
+  seek: (seconds: number): Promise<void> => invoke('player_seek', { seconds }),
+  setVolume: (volume: number): Promise<void> => invoke('player_set_volume', { volume }),
+  setSpeed: (speed: number): Promise<void> => invoke('player_set_speed', { speed }),
+  setEq: (gains: number[]): Promise<void> => invoke('player_set_eq', { gains }),
+  setVisualizerActive: (active: boolean): Promise<void> =>
+    invoke('player_set_visualizer_active', { active }),
+  onState: (cb: (st: RustAudioState) => void): (() => void) =>
+    onTauriEvent<RustAudioState>('player:state', cb),
+  onPosition: (cb: (pos: number) => void): (() => void) =>
+    onTauriEvent<number>('player:position', cb),
+  onIndex: (cb: (idx: number) => void): (() => void) => onTauriEvent<number>('player:index', cb),
+  onSnapshot: (cb: (snap: RustQueueSnapshot) => void): (() => void) =>
+    onTauriEvent<RustQueueSnapshot>('player:snapshot', cb),
+  onSpectrum: (cb: (bars: number[]) => void): (() => void) =>
+    onTauriEvent<number[]>('player:spectrum', cb)
+}
+
+export function installTauriBridge(): void {
+  if (!isTauri) return
+  if (typeof (window as unknown as { api?: Api }).api !== 'undefined') return
+
+  const noopUnsub = (): (() => void) => () => {}
+
+  const api: Api = {
+    platform: detectPlatform(),
+    restoreSession: (): Promise<Restore> => invoke('auth_restore'),
+    copy: (text: string): Promise<void> => invoke('app_copy', { text }),
+    openExternal: (url: string): Promise<void> => invoke('app_open_external', { url }),
+    login: (): Promise<Account> => invoke('auth_login'),
+    cancelLogin: (): Promise<void> => invoke('auth_cancel'),
+    logout: (): Promise<void> => invoke('auth_logout'),
+    onLoginCode: (cb: (code: DeviceCode) => void) => onTauriEvent<DeviceCode>('auth:code', cb),
+
+    search: (text: string): Promise<Track[]> => invoke('ym_search', { text }),
+    liked: (): Promise<Track[]> => invoke('ym_liked'),
+    likedIds: (): Promise<string[]> => invoke('ym_liked_ids'),
+    setLike: (id: string, liked: boolean): Promise<void> => invoke('ym_set_like', { id, liked }),
+    setDislike: (id: string, disliked: boolean): Promise<void> =>
+      invoke('ym_set_dislike', { id, disliked }),
+    lyrics: (query: LyricsQuery): Promise<Lyrics> => invoke('ym_lyrics', { query }),
+    similar: (id: string): Promise<Track[]> => invoke('ym_similar', { id }),
+
+    tracks: (ids: string[]): Promise<Track[]> => invoke('ym_tracks', { ids }),
+    pins: (): Promise<Pin[]> => invoke('ym_pins'),
+    playlists: (): Promise<PlaylistInfo[]> => invoke('ym_playlists'),
+    createPlaylist: (title: string): Promise<PlaylistInfo> =>
+      invoke('ym_create_playlist', { title }),
+    addToPlaylist: (kind: number, trackId: string, albumId?: number) =>
+      invoke('ym_add_to_playlist', { kind, trackId, albumId }),
+    collection: (colRef: CollectionRef): Promise<Collection> => invoke('ym_collection', { colRef }),
+    setPin: (colRef: CollectionRef, pinned: boolean): Promise<void> =>
+      invoke('ym_set_pin', { colRef, pinned }),
+
+    waveStart: (seed?: string): Promise<WaveBatch> => invoke('ym_wave_start', { seed }),
+    waveNext: (sessionId: string, lastTrackId: string): Promise<WaveBatch> =>
+      invoke('ym_wave_next', { sessionId, lastTrackId }),
+    waveFeedback: (
+      sessionId: string,
+      batchId: string,
+      eventType: WaveEvent,
+      trackId?: string,
+      playedSeconds?: number
+    ): Promise<void> =>
+      invoke('ym_wave_feedback', { sessionId, batchId, eventType, trackId, playedSeconds }),
+
+    // Voice & Sync stubs (can be bridged to native Rust plugins later)
+    voiceModels: async () => ({
+      speech: initialModelState('speech'),
+      speaker: initialModelState('speaker')
+    }),
+    voiceDownload: async (kind) => initialModelState(kind),
+    voiceCancelDownload: async () => {},
+    voiceRemoveModel: async () => ({
+      speech: initialModelState('speech'),
+      speaker: initialModelState('speaker')
+    }),
+    onVoiceModels: noopUnsub,
+    voiceListen: async () => ({ ok: false, error: 'Голосовое управление скоро в Rust-версии' }),
+    voiceConfig: () => {},
+    onVoiceEvent: noopUnsub,
+    voiceProfile: async () => null,
+    voiceSaveProfile: async () => null,
+    voiceDeleteProfile: async () => {},
+
+    syncEnable: async () => ({
+      enabled: false,
+      hostName: '',
+      addresses: [],
+      devices: []
+    }),
+    syncStatus: async () => null,
+    syncPair: async () => null,
+    syncCancelPair: () => {},
+    syncForget: () => {},
+    syncPublish: () => {},
+    syncCommand: async () => false,
+    syncHandoff: async () => false,
+    syncPullFrom: async () => false,
+    onSyncDevices: noopUnsub,
+    onSyncCommand: noopUnsub,
+    onSyncHandoff: noopUnsub,
+    onSyncPull: noopUnsub,
+
+    discordAvailable: (): Promise<boolean> => invoke('discord_available'),
+    setDiscord: (on: boolean): void => {
+      void invoke('discord_enable', { on })
+    },
+    discordPresence: (info: PresenceInfo | null): void => {
+      void invoke('discord_presence', { info })
+    },
+    setCloseToTray: (value: boolean): void => {
+      void invoke('settings_set_close_to_tray', { value })
+    },
+    setQuality: (quality: Quality): Promise<void> => invoke('settings_set_quality', { quality }),
+
+    markUncensored: (trackId: string, artist: string, title: string): Promise<boolean> =>
+      invoke('uncensored_mark', { trackId, artist, title }),
+    isUncensored: (trackId: string): Promise<boolean> => invoke('uncensored_is', { trackId }),
+    setPreferUncensored: (enabled: boolean): Promise<void> =>
+      invoke('uncensored_set_prefer', { enabled }),
+    getPreferUncensored: (): Promise<boolean> => invoke('uncensored_get_prefer'),
+
+    zapretStatus: () => invoke('zapret_status'),
+    zapretStart: async () => ({ success: false, error: 'Not needed in direct Rust client' }),
+    zapretStop: async () => ({ success: true }),
+    zapretSetMode: async () => {},
+
+    prefetch: (id: string): Promise<void> => invoke('cache_prefetch', { id }),
+    cacheInfo: (): Promise<CacheInfo> => invoke('cache_info'),
+    clearStreamCache: (): Promise<void> => invoke('cache_clear_stream'),
+    offlineState: (): Promise<OfflineState> => invoke('offline_state'),
+    saveOffline: async () => {},
+    cancelOffline: async () => {},
+    removeOffline: (key: string): Promise<void> => invoke('offline_remove', { key }),
+    removeAllOffline: (): Promise<void> => invoke('offline_remove_all'),
+    onOfflineState: noopUnsub,
+    downloadTrack: (track: { id: string; title: string; artists: string[] }): Promise<string> =>
+      invoke('track_download', track),
+    reveal: (path: string): Promise<void> => invoke('app_reveal', { path }),
+
+    miniState: () => {},
+    miniToggle: async () => {},
+    miniConfig: async () => ({
+      anchor: 'br',
+      visible: false,
+      opacity: 0.9,
+      width: 340,
+      height: 112,
+      lyrics: true
+    }),
+    miniSetLook: async () => {},
+    onMiniLook: noopUnsub,
+    miniSetAnchor: async () => {},
+    onMiniVisible: noopUnsub,
+    appInfo: (): Promise<AppInfo> => invoke('app_info'),
+    update: {
+      get: async () => INITIAL_UPDATE_STATE,
+      check: async () => {},
+      install: async () => {},
+      cancel: async () => {},
+      show: async () => {},
+      later: async () => {},
+      skip: async () => {},
+      dismiss: async () => {},
+      setAuto: async () => {},
+      openPage: async () => {},
+      reveal: async () => {},
+      openFile: async () => {},
+      quit: async () => {},
+      onState: noopUnsub
+    },
+    onMiniCommand: noopUnsub
+  }
+
+  ;(window as unknown as { api: Api }).api = api
+}

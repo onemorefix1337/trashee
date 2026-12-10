@@ -1,0 +1,1129 @@
+mod audio;
+mod decrypt;
+mod discord;
+mod fallback;
+mod lyrics;
+mod media_controls;
+mod offline;
+mod queue;
+mod storage;
+mod tray;
+mod types;
+mod yandex;
+
+use audio::NativeAudioEngine;
+use discord::DiscordManager;
+use fallback::FallbackManager;
+use media_controls::OsMediaControls;
+use offline::OfflineLibrary;
+use queue::{QueueSnapshot, ShufflePass, WaveState};
+use reqwest::Client;
+use souvlaki::MediaControlEvent;
+use std::collections::HashSet;
+use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use storage::{
+    clear_cache_place, clear_token, dir_size_and_count, downloads_dir, read_token, safe_file_name,
+    save_token,
+};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tokio::sync::RwLock;
+use types::{
+    Account, AppInfo, AudioPlayerState, CacheInfo, Collection, CollectionRef, DeviceCode, Lyrics,
+    LyricsQuery, OfflineState, Pin, PlaylistInfo, PresenceInfo, Quality, Restore, Track, WaveBatch,
+    ZapretStatus,
+};
+use yandex::{
+    build_yandex_http_client, poll_device_token, request_device_code, PollTokenResult,
+    YandexMusicClient,
+};
+
+pub struct AppState {
+    http: Client,
+    api: RwLock<Option<YandexMusicClient>>,
+    login_cancelled: AtomicBool,
+    close_to_tray: AtomicBool,
+    quitting: AtomicBool,
+    audio: NativeAudioEngine,
+    fallback: Arc<FallbackManager>,
+    offline: Arc<OfflineLibrary>,
+    discord: DiscordManager,
+    media: OsMediaControls,
+    snapshot: RwLock<QueueSnapshot>,
+    shuffle_pass: std::sync::Mutex<Option<ShufflePass>>,
+}
+
+impl AppState {
+    async fn require_api(&self) -> Result<YandexMusicClient, String> {
+        self.api
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| "Не выполнен вход".to_string())
+    }
+
+    async fn sign_in(&self, token: String) -> Result<Account, String> {
+        let client = YandexMusicClient::new(token, self.http.clone());
+        let acc = client.account().await.map_err(|e| e.message)?;
+        *self.api.write().await = Some(client);
+        self.snapshot.write().await.account = Some(acc.clone());
+        Ok(acc)
+    }
+
+    async fn play_at_index(&self, app: &AppHandle, target_idx: usize) {
+        let track = {
+            let mut snap = self.snapshot.write().await;
+            if target_idx >= snap.queue.len() {
+                return;
+            }
+            snap.index = target_idx as isize;
+            snap.queue[target_idx].clone()
+        };
+        let _ = app.emit("player:index", target_idx);
+        let artist = track
+            .artists
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let cover_url = track
+            .cover_uri
+            .as_ref()
+            .map(|u| format!("https://{}", u.replace("%%", "400x400")));
+        let dur_sec = track.duration_ms as f64 / 1000.0;
+        self.media.set_metadata(
+            &track.title,
+            &artist,
+            track.albums.first().map(|a| a.title.as_str()),
+            cover_url.as_deref(),
+            dur_sec,
+        );
+        self.media.set_playback(true, 0.0);
+
+        let api = self.api.read().await.clone();
+        let _ = self
+            .audio
+            .play_track(
+                app,
+                api.as_ref(),
+                &self.fallback,
+                track.id.clone(),
+                artist,
+                track.title.clone(),
+                track.duration_ms,
+                track.available,
+            )
+            .await;
+
+        // Prefetch next track & refill wave in background if needed
+        self.maybe_refill_wave(app).await;
+    }
+
+    async fn maybe_refill_wave(&self, app: &AppHandle) {
+        let (need_refill, wave_info, last_track_id, existing_ids) = {
+            let snap = self.snapshot.read().await;
+            let cur = usize::try_from(snap.index).ok();
+            let near_end = cur
+                .map(|i| snap.queue.len().saturating_sub(i) <= 2)
+                .unwrap_or(false);
+            let tid = cur
+                .and_then(|i| snap.queue.get(i))
+                .map(|t| t.id.clone());
+            let ids: HashSet<String> = snap.queue.iter().map(|t| t.id.clone()).collect();
+            (near_end && snap.wave.is_some(), snap.wave.clone(), tid, ids)
+        };
+
+        if !need_refill {
+            return;
+        }
+        let (Some(wave), Some(tid), Some(api)) = (wave_info, last_track_id, self.api.read().await.clone()) else {
+            return;
+        };
+        if let Ok(batch) = api.wave_next(&wave.session_id, &tid).await {
+            let fresh: Vec<Track> = batch
+                .tracks
+                .into_iter()
+                .filter(|t| t.available && !existing_ids.contains(&t.id))
+                .collect();
+            let mut snap = self.snapshot.write().await;
+            if snap.wave.as_ref().map(|w| &w.session_id) == Some(&wave.session_id) {
+                snap.queue.extend(fresh);
+                snap.wave = Some(WaveState {
+                    session_id: wave.session_id,
+                    batch_id: batch.batch_id,
+                });
+                let _ = app.emit("player:snapshot", snap.clone());
+            }
+        }
+    }
+
+    async fn advance_next(&self, app: &AppHandle, manual: bool) {
+        let (len, cur, repeat, shuffle, has_wave) = {
+            let snap = self.snapshot.read().await;
+            (
+                snap.queue.len(),
+                snap.index,
+                snap.repeat.clone(),
+                snap.shuffle,
+                snap.wave.is_some(),
+            )
+        };
+        if len == 0 || cur < 0 {
+            return;
+        }
+        let cur_u = cur as usize;
+        if !manual && repeat == "one" {
+            self.play_at_index(app, cur_u).await;
+            return;
+        }
+
+        if shuffle && !has_wave && len > 1 {
+            let next_idx = {
+                let mut pass_guard = self.shuffle_pass.lock().unwrap();
+                let pass = pass_guard.get_or_insert_with(|| ShufflePass::start(len, cur_u));
+                pass.forward(len, repeat != "off")
+            };
+            if let Some(t) = next_idx {
+                self.play_at_index(app, t).await;
+            } else {
+                self.audio.pause();
+                self.audio.seek(0.0);
+                self.media.set_playback(false, 0.0);
+            }
+            return;
+        }
+
+        let mut target = cur_u + 1;
+        if target >= len {
+            if has_wave {
+                self.maybe_refill_wave(app).await;
+                let new_len = self.snapshot.read().await.queue.len();
+                if target >= new_len {
+                    return;
+                }
+            } else if repeat == "off" {
+                self.audio.pause();
+                self.audio.seek(0.0);
+                self.media.set_playback(false, 0.0);
+                return;
+            } else {
+                target = 0;
+            }
+        }
+        self.play_at_index(app, target).await;
+    }
+
+    async fn advance_prev(&self, app: &AppHandle) {
+        let pos = self.audio.get_state().position;
+        if pos > 3.0 {
+            self.audio.seek(0.0);
+            return;
+        }
+        let (len, cur, shuffle, has_wave) = {
+            let snap = self.snapshot.read().await;
+            (
+                snap.queue.len(),
+                snap.index,
+                snap.shuffle,
+                snap.wave.is_some(),
+            )
+        };
+        if len == 0 || cur <= 0 {
+            self.audio.seek(0.0);
+            return;
+        }
+        if shuffle && !has_wave && len > 1 {
+            let prev = self
+                .shuffle_pass
+                .lock()
+                .unwrap()
+                .as_mut()
+                .and_then(|p| p.back());
+            if let Some(t) = prev {
+                self.play_at_index(app, t).await;
+            } else {
+                self.audio.seek(0.0);
+            }
+            return;
+        }
+        self.play_at_index(app, (cur as usize).saturating_sub(1))
+            .await;
+    }
+}
+
+#[tauri::command]
+fn get_platform() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    }
+}
+
+#[tauri::command]
+async fn auth_restore(state: State<'_, AppState>) -> Result<Restore, String> {
+    if let Some(acc) = state.snapshot.read().await.account.clone() {
+        if state.api.read().await.is_some() {
+            return Ok(Restore::Ok {
+                account: acc,
+                offline: None,
+            });
+        }
+    }
+    let Some(token) = read_token() else {
+        return Ok(Restore::Login);
+    };
+    for attempt in 0..3 {
+        match state.sign_in(token.clone()).await {
+            Ok(account) => {
+                return Ok(Restore::Ok {
+                    account,
+                    offline: None,
+                })
+            }
+            Err(_) if attempt < 2 => {
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            }
+            Err(err) => {
+                if err.contains("401") || err.contains("недействителен") {
+                    clear_token();
+                    return Ok(Restore::Login);
+                }
+                if !state.offline.list().is_empty() {
+                    return Ok(Restore::Ok {
+                        account: Account {
+                            uid: 0,
+                            login: "Офлайн".to_string(),
+                            has_plus: false,
+                        },
+                        offline: Some(true),
+                    });
+                }
+                return Ok(Restore::Offline);
+            }
+        }
+    }
+    Ok(Restore::Offline)
+}
+
+#[tauri::command]
+async fn auth_login(app: AppHandle, state: State<'_, AppState>) -> Result<Account, String> {
+    state.login_cancelled.store(false, Ordering::SeqCst);
+    let code: DeviceCode = request_device_code(&state.http).await?;
+    let _ = app.emit("auth:code", code.clone());
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(code.expires_in);
+    while std::time::Instant::now() < deadline {
+        if state.login_cancelled.load(Ordering::SeqCst) {
+            return Err("Вход отменён".to_string());
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(code.interval)).await;
+        match poll_device_token(&state.http, &code.device_code).await? {
+            PollTokenResult::Token(tok) => {
+                let _ = save_token(&tok);
+                return state.sign_in(tok).await;
+            }
+            PollTokenResult::Pending => {}
+        }
+    }
+    Err("Время подтверждения истекло".to_string())
+}
+
+#[tauri::command]
+fn auth_cancel(state: State<'_, AppState>) {
+    state.login_cancelled.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
+    *state.api.write().await = None;
+    state.snapshot.write().await.account = None;
+    clear_token();
+    Ok(())
+}
+
+#[tauri::command]
+fn app_copy(text: String) {
+    if let Ok(mut cb) = arboard::Clipboard::new() {
+        let _ = cb.set_text(text);
+    }
+}
+
+#[tauri::command]
+fn app_open_external(url: String) {
+    if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("spotify:") {
+        let _ = open::that(url);
+    }
+}
+
+#[tauri::command]
+async fn ym_search(state: State<'_, AppState>, text: String) -> Result<Vec<Track>, String> {
+    state
+        .require_api()
+        .await?
+        .search(&text)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_liked(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let client = state.require_api().await?;
+    match client.liked_tracks(None).await {
+        Ok(tracks) => Ok(tracks),
+        Err(e) => {
+            if !e.is_auth_failure() {
+                if let Some(saved) = state.offline.get("liked") {
+                    return Ok(saved.tracks);
+                }
+            }
+            Err(e.message)
+        }
+    }
+}
+
+#[tauri::command]
+async fn ym_liked_ids(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    state
+        .require_api()
+        .await?
+        .liked_ids()
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_set_like(state: State<'_, AppState>, id: String, liked: bool) -> Result<(), String> {
+    state
+        .require_api()
+        .await?
+        .set_like(&id, liked)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_set_dislike(
+    state: State<'_, AppState>,
+    id: String,
+    disliked: bool,
+) -> Result<(), String> {
+    state
+        .require_api()
+        .await?
+        .set_dislike(&id, disliked)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_lyrics(state: State<'_, AppState>, query: LyricsQuery) -> Result<Lyrics, String> {
+    if let Some(saved) = state.offline.lyrics_of(&query.id) {
+        if saved.source.is_some() {
+            return Ok(saved);
+        }
+    }
+    let client = state.require_api().await?;
+    lyrics::resolve_lyrics(&client, &state.http, &query).await
+}
+
+#[tauri::command]
+async fn ym_similar(state: State<'_, AppState>, id: String) -> Result<Vec<Track>, String> {
+    state
+        .require_api()
+        .await?
+        .similar(&id)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_tracks(state: State<'_, AppState>, ids: Vec<String>) -> Result<Vec<Track>, String> {
+    if ids.len() > 50 {
+        return Err("Неверный список треков".to_string());
+    }
+    state
+        .require_api()
+        .await?
+        .tracks(&ids)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_pins(state: State<'_, AppState>) -> Result<Vec<Pin>, String> {
+    state
+        .require_api()
+        .await?
+        .pins()
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_playlists(state: State<'_, AppState>) -> Result<Vec<PlaylistInfo>, String> {
+    state
+        .require_api()
+        .await?
+        .playlists()
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_create_playlist(
+    state: State<'_, AppState>,
+    title: String,
+) -> Result<PlaylistInfo, String> {
+    let trimmed: String = title.trim().chars().take(100).collect();
+    if trimmed.is_empty() {
+        return Err("У плейлиста должно быть название".to_string());
+    }
+    state
+        .require_api()
+        .await?
+        .create_playlist(&trimmed)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_add_to_playlist(
+    state: State<'_, AppState>,
+    kind: i64,
+    track_id: String,
+    album_id: Option<i64>,
+) -> Result<&'static str, String> {
+    state
+        .require_api()
+        .await?
+        .add_to_playlist(kind, &track_id, album_id)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_collection(
+    state: State<'_, AppState>,
+    col_ref: CollectionRef,
+) -> Result<Collection, String> {
+    let client = state.require_api().await?;
+    match client.collection(&col_ref).await {
+        Ok(col) => Ok(col),
+        Err(e) => {
+            if !e.is_auth_failure() {
+                if let Some(saved) = state.offline.get(&col_ref.key()) {
+                    if let Some(c) = saved.collection {
+                        return Ok(c);
+                    }
+                }
+            }
+            Err(e.message)
+        }
+    }
+}
+
+#[tauri::command]
+async fn ym_set_pin(
+    state: State<'_, AppState>,
+    col_ref: CollectionRef,
+    pinned: bool,
+) -> Result<(), String> {
+    state
+        .require_api()
+        .await?
+        .set_pin(&col_ref, pinned)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_wave_start(
+    state: State<'_, AppState>,
+    seed: Option<String>,
+) -> Result<WaveBatch, String> {
+    state
+        .require_api()
+        .await?
+        .wave_start(seed.as_deref())
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_wave_next(
+    state: State<'_, AppState>,
+    session_id: String,
+    last_track_id: String,
+) -> Result<WaveBatch, String> {
+    state
+        .require_api()
+        .await?
+        .wave_next(&session_id, &last_track_id)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_wave_feedback(
+    state: State<'_, AppState>,
+    session_id: String,
+    batch_id: String,
+    event_type: String,
+    track_id: Option<String>,
+    played_seconds: Option<f64>,
+) -> Result<(), String> {
+    if let Ok(client) = state.require_api().await {
+        let _ = client
+            .wave_feedback(
+                &session_id,
+                &batch_id,
+                &event_type,
+                track_id.as_deref(),
+                played_seconds,
+            )
+            .await;
+    }
+    Ok(())
+}
+
+/* ---------- Native Audio Player & Queue Commands ---------- */
+
+#[tauri::command]
+async fn player_sync_queue(
+    state: State<'_, AppState>,
+    queue: Vec<Track>,
+    index: isize,
+    shuffle: bool,
+    repeat: String,
+    wave: Option<WaveState>,
+) -> Result<(), String> {
+    let mut snap = state.snapshot.write().await;
+    let queue_changed = snap.queue.len() != queue.len()
+        || snap
+            .queue
+            .first()
+            .map(|t| &t.id)
+            != queue.first().map(|t| &t.id);
+    snap.queue = queue;
+    snap.index = index;
+    snap.shuffle = shuffle;
+    snap.repeat = repeat;
+    snap.wave = wave;
+    if queue_changed {
+        *state.shuffle_pass.lock().unwrap() = None;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn player_get_snapshot(state: State<'_, AppState>) -> Result<QueueSnapshot, String> {
+    Ok(state.snapshot.read().await.clone())
+}
+
+#[tauri::command]
+fn player_get_state(state: State<'_, AppState>) -> AudioPlayerState {
+    state.audio.get_state()
+}
+
+#[tauri::command]
+async fn player_play_index(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    index: usize,
+) -> Result<(), String> {
+    state.play_at_index(&app, index).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn player_pause(state: State<'_, AppState>) {
+    state.audio.pause();
+    let pos = state.audio.get_state().position;
+    state.media.set_playback(false, pos);
+}
+
+#[tauri::command]
+fn player_resume(state: State<'_, AppState>) {
+    state.audio.resume();
+    let pos = state.audio.get_state().position;
+    state.media.set_playback(true, pos);
+}
+
+#[tauri::command]
+fn player_stop(state: State<'_, AppState>) {
+    state.audio.stop();
+    state.media.set_playback(false, 0.0);
+}
+
+#[tauri::command]
+async fn player_next(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manual: bool,
+) -> Result<(), String> {
+    state.advance_next(&app, manual).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn player_prev(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.advance_prev(&app).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn player_seek(state: State<'_, AppState>, seconds: f64) {
+    state.audio.seek(seconds);
+    let playing = state.audio.get_state().playing;
+    state.media.set_playback(playing, seconds);
+}
+
+#[tauri::command]
+fn player_set_volume(state: State<'_, AppState>, volume: f32) {
+    state.audio.set_volume(volume);
+}
+
+#[tauri::command]
+fn player_set_speed(state: State<'_, AppState>, speed: f32) {
+    state.audio.set_speed(speed);
+}
+
+#[tauri::command]
+fn player_set_eq(state: State<'_, AppState>, gains: Vec<f32>) {
+    state.audio.set_eq(&gains);
+}
+
+#[tauri::command]
+fn player_set_visualizer_active(state: State<'_, AppState>, active: bool) {
+    state.audio.set_visualizer_active(active);
+}
+
+/* ---------- Settings, Cache, Fallback, Integrations ---------- */
+
+#[tauri::command]
+fn settings_set_quality(state: State<'_, AppState>, quality: Quality) {
+    state.audio.set_quality(quality);
+}
+
+#[tauri::command]
+fn settings_set_close_to_tray(state: State<'_, AppState>, value: bool) {
+    state.close_to_tray.store(value, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn uncensored_mark(
+    state: State<'_, AppState>,
+    track_id: String,
+    artist: String,
+    title: String,
+) -> Result<bool, String> {
+    Ok(state
+        .fallback
+        .mark_as_uncensored(&track_id, &artist, &title)
+        .await)
+}
+
+#[tauri::command]
+fn uncensored_is(state: State<'_, AppState>, track_id: String) -> bool {
+    state.fallback.is_uncensored(&track_id)
+}
+
+#[tauri::command]
+fn uncensored_set_prefer(state: State<'_, AppState>, enabled: bool) {
+    state.fallback.set_always_prefer(enabled);
+}
+
+#[tauri::command]
+fn uncensored_get_prefer(state: State<'_, AppState>) -> bool {
+    state.fallback.get_always_prefer()
+}
+
+#[tauri::command]
+async fn cache_prefetch(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let api = state.api.read().await.clone();
+    let _ = state.audio.prefetch_track(api.as_ref(), &id).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn cache_info(state: State<'_, AppState>) -> CacheInfo {
+    let (stream, _) = dir_size_and_count("stream");
+    let (offline, offline_tracks) = dir_size_and_count("offline");
+    CacheInfo {
+        stream,
+        offline,
+        offline_tracks,
+        collections: state.offline.list(),
+    }
+}
+
+#[tauri::command]
+fn cache_clear_stream() {
+    clear_cache_place("stream");
+}
+
+#[tauri::command]
+fn offline_state(state: State<'_, AppState>) -> OfflineState {
+    state.offline.state()
+}
+
+#[tauri::command]
+fn offline_remove(state: State<'_, AppState>, key: String) {
+    state.offline.remove(&key);
+}
+
+#[tauri::command]
+fn offline_remove_all(state: State<'_, AppState>) {
+    state.offline.remove_all();
+}
+
+#[tauri::command]
+async fn track_download(
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+    artists: Vec<String>,
+) -> Result<String, String> {
+    let api = state.api.read().await.clone();
+    let cached = state.audio.prefetch_track(api.as_ref(), &id).await?;
+    let ext = cached
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp3");
+    let dl_dir = downloads_dir();
+    fs::create_dir_all(&dl_dir).map_err(|e| format!("Failed to create downloads dir: {e}"))?;
+    let base_name = if artists.is_empty() {
+        title
+    } else {
+        format!("{} - {}", artists.join(", "), title)
+    };
+    let safe = safe_file_name(&base_name, 120);
+    let mut target = dl_dir.join(format!("{safe}.{ext}"));
+    let mut n = 2;
+    while target.exists() {
+        target = dl_dir.join(format!("{safe} ({n}).{ext}"));
+        n += 1;
+    }
+    fs::copy(&cached, &target).map_err(|e| format!("Copy failed: {e}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn app_reveal(path: String) {
+    let p = std::path::PathBuf::from(&path);
+    if let Some(parent) = p.parent() {
+        if parent == downloads_dir() {
+            let _ = open::that(parent);
+        }
+    }
+}
+
+#[tauri::command]
+fn discord_available(state: State<'_, AppState>) -> bool {
+    state.discord.is_available()
+}
+
+#[tauri::command]
+fn discord_enable(state: State<'_, AppState>, on: bool) {
+    state.discord.set_enabled(on);
+}
+
+#[tauri::command]
+fn discord_presence(state: State<'_, AppState>, info: Option<PresenceInfo>) {
+    state.discord.update(info);
+}
+
+#[tauri::command]
+fn app_info() -> AppInfo {
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        commit: "tauri-rust".to_string(),
+        built_at: "native".to_string(),
+        platform: get_platform().to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+    }
+}
+
+#[tauri::command]
+fn zapret_status() -> ZapretStatus {
+    ZapretStatus {
+        enabled: false,
+        mode: "local".to_string(),
+        running: false,
+        port: 23819,
+        error: None,
+    }
+}
+
+pub fn run() {
+    let http = build_yandex_http_client();
+    let offline = Arc::new(OfflineLibrary::new());
+    let fallback = Arc::new(FallbackManager::new(http.clone()));
+
+    let app = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("trashee-media", {
+            let http = http.clone();
+            let offline = Arc::clone(&offline);
+            move |_ctx, request, responder| {
+                let uri = request.uri().clone();
+                let path = uri.path().trim_start_matches('/').to_string();
+                let query = uri.query().unwrap_or("").to_string();
+                let host = uri.host().unwrap_or("");
+                let is_cover = host == "cover" || path.starts_with("cover/");
+                let decoded_path = urlencoding::decode(if path.starts_with("cover/") {
+                    &path["cover/".len()..]
+                } else {
+                    &path
+                })
+                .map(|s| s.into_owned())
+                .unwrap_or(path);
+
+                let size = query
+                    .split('&')
+                    .find_map(|kv| kv.strip_prefix("size="))
+                    .unwrap_or("400x400")
+                    .to_string();
+
+                let http = http.clone();
+                let offline = Arc::clone(&offline);
+
+                tauri::async_runtime::spawn(async move {
+                    if !is_cover && !decoded_path.contains("%%") {
+                        let resp = tauri::http::Response::builder()
+                            .status(404)
+                            .body(Vec::new())
+                            .unwrap();
+                        responder.respond(resp);
+                        return;
+                    }
+                    if let Some((local_path, mime)) = offline.cover_of(&decoded_path, &size) {
+                        if let Ok(bytes) = fs::read(local_path) {
+                            let resp = tauri::http::Response::builder()
+                                .status(200)
+                                .header("Content-Type", mime)
+                                .header("Access-Control-Allow-Origin", "*")
+                                .header("Cache-Control", "max-age=86400")
+                                .body(bytes)
+                                .unwrap();
+                            responder.respond(resp);
+                            return;
+                        }
+                    }
+
+                    let remote_url = format!("https://{}", decoded_path.replace("%%", &size));
+                    match http.get(&remote_url).send().await {
+                        Ok(res) if res.status().is_success() => {
+                            let ctype = res
+                                .headers()
+                                .get(reqwest::header::CONTENT_TYPE)
+                                .and_then(|v| v.to_str().ok())
+                                .unwrap_or("image/jpeg")
+                                .to_string();
+                            let bytes = res.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+                            let resp = tauri::http::Response::builder()
+                                .status(200)
+                                .header("Content-Type", ctype)
+                                .header("Access-Control-Allow-Origin", "*")
+                                .header("Cache-Control", "max-age=86400")
+                                .body(bytes)
+                                .unwrap();
+                            responder.respond(resp);
+                        }
+                        _ => {
+                            let resp = tauri::http::Response::builder()
+                                .status(404)
+                                .body(Vec::new())
+                                .unwrap();
+                            responder.respond(resp);
+                        }
+                    }
+                });
+            }
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let audio = NativeAudioEngine::new(handle.clone());
+
+            let media_handle = handle.clone();
+            let media = OsMediaControls::new(move |ev| {
+                let h = media_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let st = h.state::<AppState>();
+                    match ev {
+                        MediaControlEvent::Play => {
+                            st.audio.resume();
+                            st.media.set_playback(true, st.audio.get_state().position);
+                        }
+                        MediaControlEvent::Pause => {
+                            st.audio.pause();
+                            st.media.set_playback(false, st.audio.get_state().position);
+                        }
+                        MediaControlEvent::Toggle => {
+                            let a = st.audio.get_state();
+                            if a.playing {
+                                st.audio.pause();
+                                st.media.set_playback(false, a.position);
+                            } else {
+                                st.audio.resume();
+                                st.media.set_playback(true, a.position);
+                            }
+                        }
+                        MediaControlEvent::Next => st.advance_next(&h, true).await,
+                        MediaControlEvent::Previous => st.advance_prev(&h).await,
+                        _ => {}
+                    }
+                });
+            });
+
+            // Auto-advance queue natively in Rust when a track ends (even with WebView closed!)
+            let end_handle = handle.clone();
+            audio.set_ended_callback(move || {
+                let h = end_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let st = h.state::<AppState>();
+                    st.advance_next(&h, false).await;
+                });
+            });
+
+            let state = AppState {
+                http,
+                api: RwLock::new(None),
+                login_cancelled: AtomicBool::new(false),
+                close_to_tray: AtomicBool::new(!cfg!(target_os = "linux")),
+                quitting: AtomicBool::new(false),
+                audio,
+                fallback,
+                offline,
+                discord: DiscordManager::new(),
+                media,
+                snapshot: RwLock::new(QueueSnapshot::default()),
+                shuffle_pass: std::sync::Mutex::new(None),
+            };
+            app.manage(state);
+
+            // Tray icon & actions
+            tray::setup_tray(&handle, |app, action| match action {
+                "open" => tray::show_or_recreate_main_window(app),
+                "toggle" => {
+                    let st = app.state::<AppState>();
+                    let cur = st.audio.get_state();
+                    if cur.playing {
+                        st.audio.pause();
+                        st.media.set_playback(false, cur.position);
+                    } else {
+                        st.audio.resume();
+                        st.media.set_playback(true, cur.position);
+                    }
+                }
+                "next" => {
+                    let h = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        h.state::<AppState>().advance_next(&h, true).await;
+                    });
+                }
+                "prev" => {
+                    let h = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        h.state::<AppState>().advance_prev(&h).await;
+                    });
+                }
+                "quit" => {
+                    app.state::<AppState>().quitting.store(true, Ordering::SeqCst);
+                    app.exit(0);
+                }
+                _ => {}
+            })?;
+
+            // Show initial window
+            tray::show_or_recreate_main_window(&handle);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == tray::MAIN_WINDOW_LABEL {
+                if let WindowEvent::CloseRequested { .. } = event {
+                    let st = window.app_handle().state::<AppState>();
+                    if st.close_to_tray.load(Ordering::SeqCst)
+                        && !st.quitting.load(Ordering::SeqCst)
+                    {
+                        // Let the window close & unload WebView2 completely (~0 MB UI RAM!),
+                        // while ExitRequested below keeps the Rust audio engine alive in tray!
+                        st.audio.set_visualizer_active(false);
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_platform,
+            auth_restore,
+            auth_login,
+            auth_cancel,
+            auth_logout,
+            app_copy,
+            app_open_external,
+            ym_search,
+            ym_liked,
+            ym_liked_ids,
+            ym_set_like,
+            ym_set_dislike,
+            ym_lyrics,
+            ym_similar,
+            ym_tracks,
+            ym_pins,
+            ym_playlists,
+            ym_create_playlist,
+            ym_add_to_playlist,
+            ym_collection,
+            ym_set_pin,
+            ym_wave_start,
+            ym_wave_next,
+            ym_wave_feedback,
+            player_sync_queue,
+            player_get_snapshot,
+            player_get_state,
+            player_play_index,
+            player_pause,
+            player_resume,
+            player_stop,
+            player_next,
+            player_prev,
+            player_seek,
+            player_set_volume,
+            player_set_speed,
+            player_set_eq,
+            player_set_visualizer_active,
+            settings_set_quality,
+            settings_set_close_to_tray,
+            uncensored_mark,
+            uncensored_is,
+            uncensored_set_prefer,
+            uncensored_get_prefer,
+            cache_prefetch,
+            cache_info,
+            cache_clear_stream,
+            offline_state,
+            offline_remove,
+            offline_remove_all,
+            track_download,
+            app_reveal,
+            discord_available,
+            discord_enable,
+            discord_presence,
+            app_info,
+            zapret_status,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = event {
+            let st = app_handle.state::<AppState>();
+            if st.close_to_tray.load(Ordering::SeqCst) && !st.quitting.load(Ordering::SeqCst) {
+                api.prevent_exit();
+            }
+        }
+    });
+}

@@ -11,6 +11,7 @@ import {
   type ShuffleRun
 } from '../../../shared/shuffle'
 import { artistNames, publicCoverUrl } from '../lib/cover'
+import { isTauri, rustAudio } from '../lib/tauri-bridge'
 import { getSettings } from './settings'
 import { showToast } from './toast'
 
@@ -65,6 +66,7 @@ let equalizerGains: number[] = EQ_BANDS.map(() => 0)
  * Returns null when Web Audio is unavailable.
  */
 export function getAnalyser(): AnalyserNode | null {
+  if (isTauri) return null
   if (analyser) {
     if (audioContext?.state === 'suspended') void audioContext.resume()
     return analyser
@@ -98,6 +100,10 @@ export function getAnalyser(): AnalyserNode | null {
 /** Gains in dB for each of EQ_BANDS; applied right away, or when the audio graph is first built. */
 export function setEqualizer(gains: number[]): void {
   equalizerGains = gains
+  if (isTauri) {
+    void rustAudio.setEq(gains)
+    return
+  }
   equalizer.forEach((filter, band) => {
     filter.gain.setTargetAtTime(gains[band] ?? 0, audioContext?.currentTime ?? 0, 0.03)
   })
@@ -107,6 +113,7 @@ export function setSpeed(rate: number): void {
   // Loading a new src resets playbackRate to defaultPlaybackRate, so both are set.
   audio.defaultPlaybackRate = rate
   audio.playbackRate = rate
+  if (isTauri) void rustAudio.setSpeed(rate)
 }
 
 let state: PlayerState = {
@@ -130,9 +137,28 @@ const listeners = new Set<() => void>()
 let consecutiveErrors = 0
 let refilling = false
 
+let syncingFromRust = false
+
 function set(patch: Partial<PlayerState>): void {
   state = { ...state, ...patch }
   listeners.forEach((listener) => listener())
+  if (
+    isTauri &&
+    !syncingFromRust &&
+    ('queue' in patch ||
+      'index' in patch ||
+      'shuffle' in patch ||
+      'repeat' in patch ||
+      'wave' in patch)
+  ) {
+    void rustAudio.syncQueue({
+      queue: state.queue,
+      index: state.index,
+      shuffle: state.shuffle,
+      repeat: state.repeat,
+      wave: state.wave
+    })
+  }
 }
 
 const subscribe = (listener: () => void): (() => void) => {
@@ -244,9 +270,8 @@ function maybePrefetch(): void {
     ? state.queue[currentRun().upcoming[0]]
     : state.queue[state.index + 1]
   if (!upcoming || !upcoming.available || upcoming.id === prefetchedFor) return
-  if (!Number.isFinite(audio.duration) || audio.duration <= 0) return
-  const left = audio.duration - audio.currentTime
-  if (left <= PREFETCH_LAST_SECONDS || audio.currentTime >= audio.duration / 2) {
+  const left = state.duration - state.position
+  if (left <= PREFETCH_LAST_SECONDS || state.position >= state.duration / 2) {
     prefetchedFor = upcoming.id
     void window.api.prefetch(upcoming.id).catch(() => undefined)
   }
@@ -262,6 +287,21 @@ function loadCurrent(): void {
   void window.api.isUncensored(track.id).then((isUnc) => {
     set({ isBypassed: isUnc || isRknBlocked })
   })
+  if (isTauri) {
+    void rustAudio
+      .syncQueue({
+        queue: state.queue,
+        index: state.index,
+        shuffle: state.shuffle,
+        repeat: state.repeat,
+        wave: state.wave
+      })
+      .then(() => rustAudio.playIndex(state.index))
+    publishMetadata(track)
+    waveFeedback('trackStarted', track)
+    if (state.wave && state.queue.length - state.index <= WAVE_REFILL_AT) void refillWave()
+    return
+  }
   const params = new URLSearchParams({
     artist,
     title: track.title,
@@ -300,6 +340,10 @@ export async function replaceWithUncensored(target?: Track): Promise<boolean> {
   showToast('Оригинал без цензуры найден и активирован')
   set({ isBypassed: true })
   if (currentTrack(state)?.id === track.id) {
+    if (isTauri) {
+      void rustAudio.playIndex(state.index)
+      return true
+    }
     const curTime = audio.currentTime
     const wasPlaying = !audio.paused
     const params = new URLSearchParams({
@@ -321,6 +365,10 @@ function jump(index: number): void {
 }
 
 export async function next(manual = true): Promise<void> {
+  if (isTauri) {
+    await rustAudio.next(manual)
+    return
+  }
   const { queue, index, repeat, wave } = state
   if (queue.length === 0) return
   if (manual) waveFeedback('skip', queue[index], audio.currentTime)
@@ -354,6 +402,10 @@ export async function next(manual = true): Promise<void> {
 }
 
 export async function previous(): Promise<void> {
+  if (isTauri) {
+    await rustAudio.prev()
+    return
+  }
   if (audio.currentTime > 3) {
     seek(0)
     return
@@ -378,19 +430,38 @@ export async function previous(): Promise<void> {
 
 export async function resume(): Promise<void> {
   if (!currentTrack(state)) return
+  if (isTauri) {
+    await rustAudio.resume()
+    return
+  }
   await audio.play().catch(onPlayRejected)
 }
 
 export function pause(): void {
+  if (isTauri) {
+    void rustAudio.pause()
+    return
+  }
   audio.pause()
 }
 
 export function toggle(): void {
+  if (isTauri) {
+    if (state.playing) pause()
+    else void resume()
+    return
+  }
   if (audio.paused) void resume()
   else pause()
 }
 
 export function seek(seconds: number): void {
+  if (isTauri) {
+    const clamped = Math.max(0, Math.min(seconds, state.duration || Infinity))
+    set({ position: clamped, seeks: state.seeks + 1 })
+    void rustAudio.seek(clamped)
+    return
+  }
   const limit = Number.isFinite(audio.duration) ? audio.duration : state.duration
   audio.currentTime = Math.max(0, Math.min(seconds, limit))
   set({ position: audio.currentTime })
@@ -398,7 +469,8 @@ export function seek(seconds: number): void {
 }
 
 export function seekBy(delta: number): void {
-  seek(audio.currentTime + delta)
+  const base = isTauri ? state.position : audio.currentTime
+  seek(base + delta)
 }
 
 export function likeCurrent(): void {
@@ -409,6 +481,7 @@ export function likeCurrent(): void {
 export function setVolume(volume: number): void {
   audio.volume = volume
   set({ volume })
+  if (isTauri) void rustAudio.setVolume(volume)
   try {
     localStorage.setItem('trashee.volume', String(volume))
   } catch {
@@ -426,18 +499,21 @@ export function cancelFade(): void {
   clearInterval(fadeTimer)
   fadeTimer = null
   audio.volume = state.volume
+  if (isTauri) void rustAudio.setVolume(state.volume)
 }
 
 /** Lowers the sound to silence over `ms`, pauses, and puts the volume back for the next time. */
 export function fadeOutAndPause(ms: number): void {
   cancelFade()
   const startedAt = performance.now()
-  const from = audio.volume
+  const from = isTauri ? state.volume : audio.volume
   fadeTimer = setInterval(() => {
     const elapsed = performance.now() - startedAt
-    audio.volume = from * fadeLevel(elapsed, ms)
+    const nextVol = from * fadeLevel(elapsed, ms)
+    audio.volume = nextVol
+    if (isTauri) void rustAudio.setVolume(nextVol)
     if (elapsed < ms) return
-    audio.pause()
+    pause()
     cancelFade()
   }, FADE_STEP_MS)
 }
@@ -478,7 +554,7 @@ function rememberQueue(): void {
     queue: state.queue,
     index: state.index,
     wave: state.wave,
-    position: audio.currentTime
+    position: isTauri ? state.position : audio.currentTime
   }
   if (state.wave) lastWave = previousQueue
   const worthKeeping = state.wave !== null || state.queue.length - state.index > 1
@@ -504,6 +580,10 @@ function applySnapshot(snapshot: QueueSnapshot): void {
   set({ queue: snapshot.queue, index: snapshot.index, wave: snapshot.wave })
   loadCurrent()
   const resumeAt = snapshot.position
+  if (isTauri) {
+    if (resumeAt > 0) setTimeout(() => seek(resumeAt), 350)
+    return
+  }
   // The position can only be applied once the length of the file is known.
   audio.addEventListener(
     'loadedmetadata',
@@ -541,6 +621,11 @@ export function playQueueAt(
   rememberQueue()
   set({ queue: playable, wave: null })
   jump(start)
+  if (isTauri) {
+    if (startSeconds > 0) setTimeout(() => seek(startSeconds), 350)
+    if (!autoplay) pause()
+    return
+  }
   audio.addEventListener(
     'loadedmetadata',
     () => {
@@ -640,7 +725,7 @@ export function enqueueNext(tracks: Track[]): void {
 export async function dislikeCurrent(): Promise<void> {
   const track = currentTrack(state)
   if (!track) return
-  const played = audio.currentTime
+  const played = isTauri ? state.position : audio.currentTime
   try {
     await window.api.setDislike(track.id, true)
   } catch {
@@ -709,9 +794,13 @@ export async function toggleLike(track: Track): Promise<void> {
 }
 
 export function resetPlayer(): void {
-  audio.pause()
-  audio.removeAttribute('src')
-  audio.load()
+  if (isTauri) {
+    void rustAudio.stop()
+  } else {
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+  }
   previousQueue = null
   lastWave = null
   set({
@@ -725,44 +814,107 @@ export function resetPlayer(): void {
   })
 }
 
-/* ---------- audio element events ---------- */
+if (isTauri) {
+  void rustAudio.setVolume(audio.volume)
+  void Promise.all([rustAudio.getSnapshot(), rustAudio.getState()]).then(([snap, st]) => {
+    syncingFromRust = true
+    try {
+      set({
+        queue: snap.queue,
+        index: snap.index,
+        shuffle: snap.shuffle,
+        repeat: snap.repeat,
+        wave: snap.wave,
+        playing: st.playing,
+        loading: st.loading,
+        position: st.position,
+        duration: st.duration,
+        error: st.error,
+        isBypassed: st.isBypassed
+      })
+    } finally {
+      syncingFromRust = false
+    }
+  })
 
-audio.addEventListener('play', () => set({ playing: true }))
-audio.addEventListener('pause', () => set({ playing: false }))
-audio.addEventListener('waiting', () => set({ loading: true }))
-audio.addEventListener('playing', () => {
-  consecutiveErrors = 0
-  set({ loading: false, playing: true })
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'
-  publishPosition()
-})
-audio.addEventListener('pause', () => {
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'
-})
-audio.addEventListener('durationchange', () => {
-  if (Number.isFinite(audio.duration)) set({ duration: audio.duration })
-})
-audio.addEventListener('timeupdate', () => {
-  set({ position: audio.currentTime })
-  maybePrefetch()
-})
-audio.addEventListener('seeked', () => set({ seeks: state.seeks + 1 }))
-audio.addEventListener('error', handleFailure)
-audio.addEventListener('ended', () => {
-  waveFeedback('trackFinished', currentTrack(state), audio.duration)
-  if (stopAfterTrack) {
-    const done = stopAfterTrack
-    stopAfterTrack = null
-    audio.pause()
-    audio.currentTime = 0
-    set({ position: 0 })
-    done()
-    return
-  }
-  if (state.repeat === 'one') {
-    audio.currentTime = 0
-    void audio.play()
-  } else {
-    void next(false)
-  }
-})
+  rustAudio.onState((st) => {
+    set({
+      playing: st.playing,
+      loading: st.loading,
+      position: st.position,
+      duration: st.duration,
+      error: st.error,
+      isBypassed: st.isBypassed
+    })
+  })
+  rustAudio.onPosition((pos) => {
+    set({ position: pos })
+    maybePrefetch()
+  })
+  rustAudio.onIndex((idx) => {
+    syncingFromRust = true
+    try {
+      set({ index: idx, position: 0 })
+    } finally {
+      syncingFromRust = false
+    }
+  })
+  rustAudio.onSnapshot((snap) => {
+    syncingFromRust = true
+    try {
+      set({
+        queue: snap.queue,
+        index: snap.index,
+        shuffle: snap.shuffle,
+        repeat: snap.repeat,
+        wave: snap.wave
+      })
+    } finally {
+      syncingFromRust = false
+    }
+  })
+}
+
+/* ---------- audio element events (Electron fallback) ---------- */
+
+if (!isTauri) {
+  audio.addEventListener('play', () => set({ playing: true }))
+  audio.addEventListener('pause', () => set({ playing: false }))
+  audio.addEventListener('waiting', () => set({ loading: true }))
+  audio.addEventListener('playing', () => {
+    consecutiveErrors = 0
+    set({ loading: false, playing: true })
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'
+    publishPosition()
+  })
+  audio.addEventListener('pause', () => {
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'
+  })
+  audio.addEventListener('durationchange', () => {
+    if (Number.isFinite(audio.duration)) set({ duration: audio.duration })
+  })
+  audio.addEventListener('timeupdate', () => {
+    set({ position: audio.currentTime })
+    maybePrefetch()
+  })
+  audio.addEventListener('seeked', () => set({ seeks: state.seeks + 1 }))
+  audio.addEventListener('error', handleFailure)
+  audio.addEventListener('ended', () => {
+    waveFeedback('trackFinished', currentTrack(state), audio.duration)
+    if (stopAfterTrack) {
+      const done = stopAfterTrack
+      stopAfterTrack = null
+      audio.pause()
+      audio.currentTime = 0
+      set({ position: 0 })
+      done()
+      return
+    }
+    if (state.repeat === 'one') {
+      audio.currentTime = 0
+      void audio.play()
+    } else {
+      void next(false)
+    }
+  })
+}
