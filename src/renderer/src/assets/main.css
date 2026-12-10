@@ -128,10 +128,10 @@ input:focus-visible {
 @keyframes glow {
   0%,
   100% {
-    box-shadow: 0 30px 80px -20px rgb(var(--accent) / 0.35);
+    opacity: 0.45;
   }
   50% {
-    box-shadow: 0 38px 120px -14px rgb(var(--accent) / 0.65);
+    opacity: 1;
   }
 }
 @keyframes glow-small {
@@ -531,7 +531,7 @@ input:focus-visible {
   will-change: transform;
 }
 .cover.live {
-  animation: glow 3.2s ease-in-out infinite;
+  box-shadow: 0 34px 100px -16px rgb(var(--accent) / 0.55);
 }
 .cover img {
   position: absolute;
@@ -1090,7 +1090,7 @@ input:focus-visible {
   transform: scale(1.12);
 }
 .thumb.spin-glow {
-  animation: glow-small 2.4s ease-in-out infinite;
+  box-shadow: 0 0 14px 1px rgb(var(--accent) / 0.45);
 }
 .eq {
   position: absolute;

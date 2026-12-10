@@ -30,6 +30,7 @@ export default function Visualizer(): JSX.Element {
     let cachedFill: CanvasGradient | null = null
     let cachedFillKey = ''
     let frame = 0
+    let lastDraw = 0
     let raf = 0
 
     const resize = (): void => {
@@ -52,9 +53,16 @@ export default function Visualizer(): JSX.Element {
       rgb = `${channel('--ar')}, ${channel('--ag')}, ${channel('--ab')}`
     }
 
-    const draw = (): void => {
+    const draw = (now: number): void => {
       raf = 0
       if (document.hidden) return
+
+      // Throttle to ~30 fps to avoid saturating the compositor/GPU in background
+      if (now - lastDraw < 32) {
+        if (playing) raf = requestAnimationFrame(draw)
+        return
+      }
+      lastDraw = now
 
       const analyser = playing ? getAnalyser() : null
       if (analyser) {
@@ -76,7 +84,7 @@ export default function Visualizer(): JSX.Element {
         peak = Math.max(peak, levels[i])
       }
 
-      if (frame++ % 20 === 0) readColor()
+      if (frame++ % 30 === 0) readColor()
       context.clearRect(0, 0, width, height)
       const fillKey = `${height}:${rgb}`
       if (!cachedFill || cachedFillKey !== fillKey) {
@@ -90,18 +98,19 @@ export default function Visualizer(): JSX.Element {
 
       const step = width / BARS
       const barWidth = Math.max(2, step * 0.62)
+      const radius = barWidth / 2
+      context.beginPath()
       for (let i = 0; i < BARS; i++) {
         const barHeight = Math.max(3, levels[i] * height * 0.95)
-        context.beginPath()
         context.roundRect(
           i * step + (step - barWidth) / 2,
           height - barHeight,
           barWidth,
           barHeight,
-          barWidth / 2
+          radius
         )
-        context.fill()
       }
+      context.fill()
 
       // Keep animating while playing, and until the bars have fallen back down.
       if (playing || peak > SETTLED) raf = requestAnimationFrame(draw)
