@@ -43,7 +43,7 @@ pub fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
     .resizable(false)
     .position(x, y)
     .inner_size(w, h)
-    .visible(false);
+    .visible(true);
 
     match builder.build() {
         Ok(win) => Some((win, true)),
@@ -61,9 +61,9 @@ pub fn show_hud(app: &AppHandle) {
     let (x, y, w, h) = monitor_logical_bounds(app);
     let _ = win.set_position(LogicalPosition::new(x, y));
     let _ = win.set_size(LogicalSize::new(w, h));
+    let _ = win.show();
+    let _ = win.set_focus();
     if !just_created {
-        let _ = win.show();
-        let _ = win.set_focus();
         let _ = app.emit_to(HUD_WINDOW_LABEL, "hud:open", ());
     }
 }

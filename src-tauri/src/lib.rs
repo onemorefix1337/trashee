@@ -984,18 +984,27 @@ fn zapret_status() -> ZapretStatus {
 }
 
 #[tauri::command]
-fn hud_toggle(app: AppHandle) {
-    hud::toggle_hud(&app);
+async fn hud_toggle(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        hud::toggle_hud(&h);
+    });
 }
 
 #[tauri::command]
-fn hud_show(app: AppHandle) {
-    hud::show_hud(&app);
+async fn hud_show(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        hud::show_hud(&h);
+    });
 }
 
 #[tauri::command]
-fn hud_hide(app: AppHandle) {
-    hud::hide_hud(&app);
+async fn hud_hide(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        hud::hide_hud(&h);
+    });
 }
 
 #[tauri::command]
@@ -1038,7 +1047,10 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        hud::toggle_hud(app);
+                        let h = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            hud::toggle_hud(&h);
+                        });
                     }
                 })
                 .build(),
@@ -1196,7 +1208,12 @@ pub fn run() {
             // Tray icon & actions
             tray::setup_tray(&handle, |app, action| match action {
                 "open" => tray::show_or_recreate_main_window(app),
-                "hud" => hud::toggle_hud(app),
+                "hud" => {
+                    let h = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        hud::toggle_hud(&h);
+                    });
+                }
                 "toggle" => {
                     let st = app.state::<AppState>();
                     let cur = st.audio.get_state();

@@ -5,6 +5,8 @@ import { rustHud } from '../lib/tauri-bridge'
 import { loadLikedIds } from '../store/player'
 import SpatialHud from './SpatialHud'
 
+const FALLBACK_ACCOUNT: Account = { uid: 0, login: 'trashee', hasPlus: false }
+
 export default function HudOverlay(): JSX.Element {
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
   const [visible, setVisible] = useState(true)
@@ -87,10 +89,10 @@ export default function HudOverlay(): JSX.Element {
           if (!visible) void rustHud.hide()
         }}
       >
-        {visible && account && (
+        {visible && account !== null && (
           <SpatialHud
             key={`hud-${openSeq}`}
-            account={account}
+            account={account ?? FALLBACK_ACCOUNT}
             overlay
             hotkey={hotkey}
             onRequestClose={requestClose}
