@@ -1185,20 +1185,13 @@ pub fn run() {
             };
             app.manage(state);
 
-            if handle
-                .global_shortcut()
-                .register(hud::DEFAULT_HUD_HOTKEY)
-                .is_err()
-            {
-                if handle
-                    .global_shortcut()
-                    .register(hud::FALLBACK_HUD_HOTKEY)
-                    .is_ok()
-                {
-                    *handle.state::<AppState>().hud_hotkey.lock().unwrap() =
-                        hud::FALLBACK_HUD_HOTKEY.to_string();
-                }
+            let gs = handle.global_shortcut();
+            if gs.register(hud::DEFAULT_HUD_HOTKEY).is_err() {
+                *handle.state::<AppState>().hud_hotkey.lock().unwrap() =
+                    hud::FALLBACK_HUD_HOTKEY.to_string();
             }
+            // Always register Ctrl+Shift+Space as a reliable backup alongside Alt+Space.
+            let _ = gs.register(hud::FALLBACK_HUD_HOTKEY);
 
             // Tray icon & actions
             tray::setup_tray(&handle, |app, action| match action {

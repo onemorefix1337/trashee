@@ -11,7 +11,9 @@ installTauriBridge()
 // Lets CSS tell macOS (traffic lights on the left) from Windows and Linux.
 document.documentElement.dataset.platform = window.api.platform
 
-const isHudWindow = new URLSearchParams(window.location.search).get('hud') === '1'
+const isHudWindow =
+  Boolean((window as unknown as { __TRASHEE_HUD__?: boolean }).__TRASHEE_HUD__) ||
+  new URLSearchParams(window.location.search).get('hud') === '1'
 if (isHudWindow) {
   document.documentElement.dataset.hud = 'true'
 }

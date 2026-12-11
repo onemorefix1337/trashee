@@ -36,6 +36,8 @@ export default function HudOverlay(): JSX.Element {
       })
       .catch(() => {})
 
+    void rustHud.ready()
+
     void window.api
       .restoreSession()
       .then((res) => {
@@ -47,9 +49,6 @@ export default function HudOverlay(): JSX.Element {
         }
       })
       .catch(() => setAccount(null))
-      .finally(() => {
-        void rustHud.ready()
-      })
 
     const unsubOpen = rustHud.onOpen(() => {
       clearHideTimer()

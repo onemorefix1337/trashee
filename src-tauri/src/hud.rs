@@ -31,8 +31,9 @@ pub fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
     let builder = WebviewWindowBuilder::new(
         app,
         HUD_WINDOW_LABEL,
-        WebviewUrl::App("index.html?hud=1".into()),
+        WebviewUrl::App("index.html".into()),
     )
+    .initialization_script("window.__TRASHEE_HUD__ = true;")
     .title("trashee HUD")
     .decorations(false)
     .transparent(true)
