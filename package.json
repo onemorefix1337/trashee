@@ -1,6 +1,6 @@
 {
   "name": "trashee",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Неофициальный кроссплатформенный клиент Яндекс Музыки",
   "main": "./out/main/index.js",
   "author": "trashee",

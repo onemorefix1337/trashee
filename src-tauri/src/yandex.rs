@@ -688,6 +688,7 @@ impl YandexMusicClient {
         album_id: Option<i64>,
     ) -> Result<&'static str, ApiError> {
         let uid = self.user_id().await?;
+        let clean_track_id = track_id.split(':').next().unwrap_or(track_id);
         for attempt in 0..2 {
             let current = self
                 .request(
@@ -709,7 +710,7 @@ impl YandexMusicClient {
                             .or_else(|| item.pointer("/track/id"))
                             .and_then(value_id)
                             .unwrap_or_default();
-                        id.split(':').next() == Some(track_id)
+                        id.split(':').next() == Some(clean_track_id)
                     })
                 })
                 .unwrap_or(false);
@@ -727,7 +728,7 @@ impl YandexMusicClient {
                 })
                 .unwrap_or(0);
             let revision = current.get("revision").and_then(|v| v.as_i64()).unwrap_or(1);
-            let mut entry = serde_json::json!({ "id": track_id });
+            let mut entry = serde_json::json!({ "id": clean_track_id });
             if let Some(aid) = album_id {
                 entry["albumId"] = serde_json::json!(aid);
             }

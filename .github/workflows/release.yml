@@ -51,6 +51,47 @@ jobs:
             dist/*.AppImage
             dist/*.tar.gz
 
+  tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
+      - run: npm ci
+      - run: npx tauri build
+      - name: Collect Rust bundles
+        shell: bash
+        run: |
+          mkdir -p dist-rust
+          shopt -s nullglob
+          for f in src-tauri/target/release/bundle/dmg/*.dmg \
+                   src-tauri/target/release/bundle/nsis/*-setup.exe \
+                   src-tauri/target/release/bundle/appimage/*.AppImage \
+                   src-tauri/target/release/bundle/deb/*.deb; do
+            cp "$f" "dist-rust/trashee-rust-$(basename "$f")"
+          done
+          ls -la dist-rust
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trashee-rust-${{ matrix.os }}
+          if-no-files-found: error
+          path: dist-rust/*
+
   android:
     runs-on: ubuntu-latest
     defaults:
@@ -107,7 +148,7 @@ jobs:
 
   # One job creates the release, so the builds cannot race each other into several half-empty drafts.
   release:
-    needs: [build, android]
+    needs: [build, tauri, android]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:

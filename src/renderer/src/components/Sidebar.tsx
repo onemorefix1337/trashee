@@ -3,13 +3,11 @@ import { AnimatePresence, motion } from 'motion/react'
 import { refKey } from '../../../shared/collections'
 import type { Account, Pin } from '../../../shared/types'
 import { coverUrl } from '../lib/cover'
-import { isTauri, rustHud } from '../lib/tauri-bridge'
 import { usePins } from '../store/library'
 import { navigate, openCollection, openSearch, useRoute, type Route } from '../store/nav'
 import { toggleMini, useMiniVisible } from '../store/mini'
 import { currentTrack, startWave, usePlayer } from '../store/player'
 import { updateSettings, useSettings } from '../store/settings'
-import { toggleUiMode } from '../store/uiMode'
 import AccountMenu from './AccountMenu'
 import { ChevronIcon, GearIcon, LibraryIcon, MiniPlayerIcon, SearchIcon, WaveIcon } from './Icons'
 import Logo from './Logo'
@@ -203,29 +201,6 @@ export default function Sidebar({
       </div>
 
       <div className="side-bottom">
-        <NavItem
-          label={isTauri ? 'Spatial HUD (Alt+Space)' : 'Spatial HUD'}
-          active={false}
-          collapsed={collapsed}
-          onClick={() => {
-            if (isTauri) void rustHud.toggle()
-            else toggleUiMode()
-          }}
-        >
-          <svg
-            width={20}
-            height={20}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="3" y="4" width="18" height="12" rx="3" />
-            <path d="M7 20h10" />
-          </svg>
-        </NavItem>
         <NavItem
           label={miniVisible ? 'Скрыть мини-плеер' : 'Мини-плеер'}
           active={false}

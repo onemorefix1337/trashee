@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react
 import type { Track } from '../../../shared/types'
 import { artistNames, coverUrl, formatTime } from '../lib/cover'
 import { openCollection, openSimilar } from '../store/nav'
+import { openPlaylistPicker } from '../store/picker'
 import {
   currentTrack,
   cycleRepeat,
@@ -22,6 +23,7 @@ import {
   NextIcon,
   PauseIcon,
   PlayIcon,
+  PlaylistIcon,
   PrevIcon,
   RepeatIcon,
   RepeatOneIcon,
@@ -309,6 +311,15 @@ export default function PlayerPage(): JSX.Element {
 
           <div className="extras">
             <LikeButton track={track} />
+            <motion.button
+              className="icon-btn"
+              onClick={() => openPlaylistPicker(track)}
+              aria-label="Добавить в плейлист"
+              title="Добавить в плейлист"
+              {...iconButton}
+            >
+              <PlaylistIcon size={20} />
+            </motion.button>
             <motion.button
               className="icon-btn"
               onClick={() => void dislikeCurrent()}

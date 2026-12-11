@@ -5,6 +5,7 @@ use tauri::{
 
 pub const HUD_WINDOW_LABEL: &str = "hud";
 pub const DEFAULT_HUD_HOTKEY: &str = "Alt+Space";
+#[allow(dead_code)]
 pub const FALLBACK_HUD_HOTKEY: &str = "CommandOrControl+Shift+Space";
 
 fn monitor_logical_bounds(app: &AppHandle) -> (f64, f64, f64, f64) {
