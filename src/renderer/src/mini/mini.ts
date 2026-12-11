@@ -1,3 +1,4 @@
+import { installTauriMiniBridge } from '../lib/tauri-bridge'
 import {
   MINI_LYRICS_HEIGHT,
   miniArtSize,
@@ -7,6 +8,8 @@ import {
 } from '../../../shared/mini'
 import { coverUrl, dominantColor } from '../lib/cover'
 import './mini.css'
+
+installTauriMiniBridge()
 
 const IDLE_TITLE = 'Нет воспроизведения'
 const SLIDE_OUT_MS = 160

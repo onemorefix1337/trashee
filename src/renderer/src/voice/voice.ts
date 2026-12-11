@@ -34,7 +34,7 @@ function speakerEngine(): Promise<SpeakerEngine | null> {
       })
       return null
     })
-  return speaker
+  return speaker ?? Promise.resolve(null)
 }
 
 async function onUtterance({ text, words, audio }: Utterance): Promise<void> {

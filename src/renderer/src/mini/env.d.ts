@@ -1,4 +1,4 @@
-import type { MiniApi } from '../../../preload/mini'
+import type { MiniApi } from '../../../shared/api'
 
 declare global {
   interface Window {

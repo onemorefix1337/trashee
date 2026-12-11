@@ -1,9 +1,7 @@
 name: Release
 
-# Push a tag like v1.0.0 to build the installers for macOS, Windows and Linux and the signed Android APK,
-# and attach all of them to ONE draft release. Check the draft, then publish it from the Releases page.
-# The notes of the release are release-notes/<version>.md. Running the workflow by hand builds everything
-# and keeps the files as artifacts without making a release.
+# Push a tag like v1.3.0 to build Tauri (Rust) installers for macOS, Windows and Linux
+# plus the signed Android APK, and attach all of them to a draft release.
 on:
   push:
     tags: ['v*']
@@ -13,44 +11,6 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            flags: --mac
-          - os: windows-latest
-            flags: --win
-          - os: ubuntu-latest
-            flags: --linux
-    runs-on: ${{ matrix.os }}
-    env:
-      # No signing certificates are configured, so do not go looking for them.
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
-      - run: npx electron-builder ${{ matrix.flags }} --publish never
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: trashee-${{ matrix.os }}
-          if-no-files-found: error
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.exe
-            dist/*.AppImage
-            dist/*.tar.gz
-
   tauri:
     strategy:
       fail-fast: false
@@ -73,24 +33,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
       - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
       - run: npx tauri build
-      - name: Collect Rust bundles
+      - name: Collect bundles
         shell: bash
         run: |
-          mkdir -p dist-rust
+          mkdir -p dist-release
           shopt -s nullglob
           for f in src-tauri/target/release/bundle/dmg/*.dmg \
                    src-tauri/target/release/bundle/nsis/*-setup.exe \
                    src-tauri/target/release/bundle/appimage/*.AppImage \
                    src-tauri/target/release/bundle/deb/*.deb; do
-            cp "$f" "dist-rust/trashee-rust-$(basename "$f")"
+            cp "$f" "dist-release/$(basename "$f")"
           done
-          ls -la dist-rust
+          ls -la dist-release
       - uses: actions/upload-artifact@v4
         with:
-          name: trashee-rust-${{ matrix.os }}
+          name: trashee-${{ matrix.os }}
           if-no-files-found: error
-          path: dist-rust/*
+          path: dist-release/*
 
   android:
     runs-on: ubuntu-latest
@@ -107,14 +70,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # The runner image already has the Android SDK; it only needs the licenses and the newest platform.
       - name: Android platform
         run: |
           SDKM=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-37.0"
       - uses: gradle/actions/setup-gradle@v4
-
       - name: Version from the tag
         run: |
           if [[ "$GITHUB_REF_NAME" == v* ]]; then
@@ -122,9 +83,7 @@ jobs:
           else
             echo "VERSION=0.0.0" >> "$GITHUB_ENV"
           fi
-
       - run: ./gradlew testDebugUnitTest
-
       - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -135,20 +94,16 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-
       - run: ./gradlew assembleRelease -PversionName="$VERSION"
-
       - run: cp app/build/outputs/apk/release/app-release.apk "trashee-android-$VERSION.apk"
-
       - uses: actions/upload-artifact@v4
         with:
           name: trashee-android
           if-no-files-found: error
           path: trashee_android/trashee-android-*.apk
 
-  # One job creates the release, so the builds cannot race each other into several half-empty drafts.
   release:
-    needs: [build, tauri, android]
+    needs: [tauri, android]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -157,19 +112,16 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-
       - name: Checksums
         working-directory: artifacts
         run: |
           ls -l
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-
       - name: Release notes
         run: |
           NOTES="release-notes/${GITHUB_REF_NAME#v}.md"
           if [ -f "$NOTES" ]; then echo "NOTES_FILE=$NOTES" >> "$GITHUB_ENV"; fi
-
       - uses: softprops/action-gh-release@v2
         with:
           draft: true

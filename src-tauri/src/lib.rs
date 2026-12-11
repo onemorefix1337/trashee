@@ -5,18 +5,22 @@ mod fallback;
 mod hud;
 mod lyrics;
 mod media_controls;
+mod mini;
 mod offline;
 mod queue;
 mod storage;
 mod tray;
 mod types;
+mod update;
 mod yandex;
 
 use audio::NativeAudioEngine;
 use discord::DiscordManager;
 use fallback::FallbackManager;
 use media_controls::OsMediaControls;
+use mini::{MiniConfig, MiniManager, MiniTrack};
 use offline::OfflineLibrary;
+use update::{UpdateManager, UpdateState};
 use queue::{QueueSnapshot, ShufflePass, WaveState};
 use reqwest::Client;
 use souvlaki::MediaControlEvent;
@@ -86,6 +90,8 @@ pub struct AppState {
     offline: Arc<OfflineLibrary>,
     discord: DiscordManager,
     media: OsMediaControls,
+    mini: MiniManager,
+    updater: UpdateManager,
     snapshot: RwLock<QueueSnapshot>,
     shuffle_pass: std::sync::Mutex<Option<ShufflePass>>,
     hud_hotkey: std::sync::Mutex<String>,
@@ -906,6 +912,48 @@ fn offline_remove_all(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+async fn offline_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target: serde_json::Value,
+) -> Result<(), String> {
+    let client = state.require_api().await?;
+    let col = if target.as_str() == Some("liked") {
+        let tracks = client.liked_tracks(None).await.map_err(|e| e.message)?;
+        let cover_uri = tracks.first().and_then(|t| t.cover_uri.clone());
+        Collection {
+            collection_ref: CollectionRef::Playlist {
+                uid: None,
+                kind: None,
+                uuid: Some("liked".to_string()),
+                login: None,
+            },
+            title: "Мне нравится".to_string(),
+            subtitle: "Любимые треки".to_string(),
+            cover_uri,
+            track_count: tracks.len(),
+            tracks,
+            artists: Vec::new(),
+            albums: Vec::new(),
+        }
+    } else {
+        let col_ref: CollectionRef =
+            serde_json::from_value(target).map_err(|e| format!("Invalid collection ref: {e}"))?;
+        client.collection(&col_ref).await.map_err(|e| e.message)?
+    };
+    state
+        .offline
+        .save_collection(&app, Some(&client), &state.audio, &state.http, col)
+        .await;
+    Ok(())
+}
+
+#[tauri::command]
+fn offline_cancel(state: State<'_, AppState>, key: String) {
+    state.offline.cancel_save(&key);
+}
+
+#[tauri::command]
 async fn track_download(
     state: State<'_, AppState>,
     id: String,
@@ -981,6 +1029,152 @@ fn zapret_status() -> ZapretStatus {
         port: 23819,
         error: None,
     }
+}
+
+#[tauri::command]
+fn mini_state(app: AppHandle, state: State<'_, AppState>, track: Option<MiniTrack>) {
+    state.mini.set_track(&app, track);
+}
+
+#[tauri::command]
+async fn mini_toggle(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        h.state::<AppState>().mini.toggle(&h);
+    });
+}
+
+#[tauri::command]
+fn mini_config(state: State<'_, AppState>) -> MiniConfig {
+    state.mini.config()
+}
+
+#[tauri::command]
+fn mini_last_track(state: State<'_, AppState>) -> Option<MiniTrack> {
+    state.mini.last_track()
+}
+
+#[tauri::command]
+async fn mini_set_look(app: AppHandle, patch: serde_json::Value) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        h.state::<AppState>().mini.set_look(&h, patch);
+    });
+}
+
+#[tauri::command]
+async fn mini_set_anchor(app: AppHandle, anchor: String) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        h.state::<AppState>().mini.set_anchor(&h, anchor);
+    });
+}
+
+#[tauri::command]
+async fn mini_command(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    command: String,
+) -> Result<(), String> {
+    if command == "open" {
+        let h = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            tray::show_or_recreate_main_window(&h);
+        });
+        return Ok(());
+    }
+    if app.get_webview_window(tray::MAIN_WINDOW_LABEL).is_some() {
+        let _ = app.emit_to(tray::MAIN_WINDOW_LABEL, "mini:command", command);
+        return Ok(());
+    }
+    match command.as_str() {
+        "toggle" => {
+            let cur = state.audio.get_state();
+            if cur.playing {
+                state.audio.pause();
+                state.media.set_playback(false, cur.position);
+            } else {
+                state.audio.resume();
+                state.media.set_playback(true, cur.position);
+            }
+        }
+        "next" => state.advance_next(&app, true).await,
+        "prev" => state.advance_prev(&app).await,
+        _ => {}
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn update_get(state: State<'_, AppState>) -> UpdateState {
+    state.updater.get()
+}
+
+#[tauri::command]
+async fn update_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manual: bool,
+) -> Result<(), String> {
+    state.updater.check(&app, &state.http, manual).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.updater.install(&app, &state.http).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn update_cancel(app: AppHandle, state: State<'_, AppState>) {
+    state.updater.cancel(&app);
+}
+
+#[tauri::command]
+fn update_show(app: AppHandle, state: State<'_, AppState>) {
+    state.updater.show(&app);
+}
+
+#[tauri::command]
+fn update_later(app: AppHandle, state: State<'_, AppState>) {
+    state.updater.dismiss(&app);
+}
+
+#[tauri::command]
+fn update_skip(app: AppHandle, state: State<'_, AppState>) {
+    state.updater.skip(&app);
+}
+
+#[tauri::command]
+fn update_dismiss(app: AppHandle, state: State<'_, AppState>) {
+    state.updater.dismiss(&app);
+}
+
+#[tauri::command]
+fn update_set_auto(app: AppHandle, state: State<'_, AppState>, auto: bool) {
+    state.updater.set_auto(&app, auto);
+}
+
+#[tauri::command]
+fn update_open_page(state: State<'_, AppState>) {
+    state.updater.open_page();
+}
+
+#[tauri::command]
+fn update_reveal(state: State<'_, AppState>) {
+    state.updater.reveal();
+}
+
+#[tauri::command]
+fn update_open_file(state: State<'_, AppState>) {
+    state.updater.open_file();
+}
+
+#[tauri::command]
+fn update_quit(app: AppHandle, state: State<'_, AppState>) {
+    state.quitting.store(true, Ordering::SeqCst);
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -1191,6 +1385,8 @@ pub fn run() {
                 offline,
                 discord: DiscordManager::new(),
                 media,
+                mini: MiniManager::new(),
+                updater: UpdateManager::new(),
                 snapshot: RwLock::new(QueueSnapshot::default()),
                 shuffle_pass: std::sync::Mutex::new(None),
                 hud_hotkey: std::sync::Mutex::new(hud::DEFAULT_HUD_HOTKEY.to_string()),
@@ -1241,6 +1437,10 @@ pub fn run() {
                         .app_handle()
                         .state::<AppState>()
                         .resolve_login(Err("Окно входа закрыто".to_string()));
+                }
+            } else if window.label() == mini::MINI_WINDOW_LABEL {
+                if let WindowEvent::Destroyed = event {
+                    window.app_handle().state::<AppState>().mini.on_closed(window.app_handle());
                 }
             } else if window.label() == tray::MAIN_WINDOW_LABEL {
                 if let WindowEvent::CloseRequested { .. } = event {
@@ -1306,8 +1506,30 @@ pub fn run() {
             cache_info,
             cache_clear_stream,
             offline_state,
+            offline_save,
+            offline_cancel,
             offline_remove,
             offline_remove_all,
+            mini_state,
+            mini_toggle,
+            mini_config,
+            mini_last_track,
+            mini_set_look,
+            mini_set_anchor,
+            mini_command,
+            update_get,
+            update_check,
+            update_install,
+            update_cancel,
+            update_show,
+            update_later,
+            update_skip,
+            update_dismiss,
+            update_set_auto,
+            update_open_page,
+            update_reveal,
+            update_open_file,
+            update_quit,
             track_download,
             app_reveal,
             discord_available,

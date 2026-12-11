@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Api } from '../../../preload/index'
+import type { Api, MiniApi } from '../../../shared/api'
+import type { MiniCommand, MiniConfig, MiniLook, MiniTrack } from '../../../shared/mini'
 import type {
   Account,
   CacheInfo,
@@ -19,7 +20,7 @@ import type {
   WaveEvent
 } from '../../../shared/types'
 import type { PresenceInfo } from '../../../shared/discord'
-import { INITIAL_UPDATE_STATE, type AppInfo } from '../../../shared/update'
+import { type AppInfo, type UpdateState } from '../../../shared/update'
 import { initialModelState } from '../../../shared/voice'
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -218,7 +219,12 @@ export function installTauriBridge(): void {
       invoke('uncensored_set_prefer', { enabled }),
     getPreferUncensored: (): Promise<boolean> => invoke('uncensored_get_prefer'),
 
-    zapretStatus: () => invoke('zapret_status'),
+    zapretStatus: async () => ({
+      enabled: false,
+      mode: 'local',
+      running: false,
+      port: 23819
+    }),
     zapretStart: async () => ({ success: false, error: 'Not needed in direct Rust client' }),
     zapretStop: async () => ({ success: true }),
     zapretSetMode: async () => {},
@@ -227,48 +233,79 @@ export function installTauriBridge(): void {
     cacheInfo: (): Promise<CacheInfo> => invoke('cache_info'),
     clearStreamCache: (): Promise<void> => invoke('cache_clear_stream'),
     offlineState: (): Promise<OfflineState> => invoke('offline_state'),
-    saveOffline: async () => {},
-    cancelOffline: async () => {},
+    saveOffline: (target: 'liked' | CollectionRef): Promise<void> =>
+      invoke('offline_save', { target }),
+    cancelOffline: (key: string): Promise<void> => invoke('offline_cancel', { key }),
     removeOffline: (key: string): Promise<void> => invoke('offline_remove', { key }),
     removeAllOffline: (): Promise<void> => invoke('offline_remove_all'),
-    onOfflineState: noopUnsub,
+    onOfflineState: (cb: (state: OfflineState) => void) =>
+      onTauriEvent<OfflineState>('offline:state', cb),
     downloadTrack: (track: { id: string; title: string; artists: string[] }): Promise<string> =>
       invoke('track_download', track),
     reveal: (path: string): Promise<void> => invoke('app_reveal', { path }),
 
-    miniState: () => {},
-    miniToggle: async () => {},
-    miniConfig: async () => ({
-      anchor: 'br',
-      visible: false,
-      opacity: 0.9,
-      width: 340,
-      height: 112,
-      lyrics: true
-    }),
-    miniSetLook: async () => {},
-    onMiniLook: noopUnsub,
-    miniSetAnchor: async () => {},
-    onMiniVisible: noopUnsub,
+    miniState: (track: MiniTrack | null): void => {
+      void invoke('mini_state', { track })
+    },
+    miniToggle: (): Promise<void> => invoke('mini_toggle'),
+    miniConfig: (): Promise<MiniConfig & { visible: boolean }> => invoke('mini_config'),
+    miniSetLook: (patch: Partial<MiniLook>): Promise<void> => invoke('mini_set_look', { patch }),
+    onMiniLook: (cb: (look: MiniLook) => void) => onTauriEvent<MiniLook>('mini:look', cb),
+    miniSetAnchor: (anchor): Promise<void> => invoke('mini_set_anchor', { anchor }),
+    onMiniVisible: (cb: (visible: boolean) => void) => onTauriEvent<boolean>('mini:visible', cb),
     appInfo: (): Promise<AppInfo> => invoke('app_info'),
     update: {
-      get: async () => INITIAL_UPDATE_STATE,
-      check: async () => {},
-      install: async () => {},
-      cancel: async () => {},
-      show: async () => {},
-      later: async () => {},
-      skip: async () => {},
-      dismiss: async () => {},
-      setAuto: async () => {},
-      openPage: async () => {},
-      reveal: async () => {},
-      openFile: async () => {},
-      quit: async () => {},
-      onState: noopUnsub
+      get: (): Promise<UpdateState> => invoke('update_get'),
+      check: (): Promise<void> => invoke('update_check', { manual: true }),
+      install: (): Promise<void> => invoke('update_install'),
+      cancel: (): Promise<void> => invoke('update_cancel'),
+      show: (): Promise<void> => invoke('update_show'),
+      later: (): Promise<void> => invoke('update_later'),
+      skip: (): Promise<void> => invoke('update_skip'),
+      dismiss: (): Promise<void> => invoke('update_dismiss'),
+      setAuto: (auto: boolean): Promise<void> => invoke('update_set_auto', { auto }),
+      openPage: (): Promise<void> => invoke('update_open_page'),
+      reveal: (): Promise<void> => invoke('update_reveal'),
+      openFile: (): Promise<void> => invoke('update_open_file'),
+      quit: (): Promise<void> => invoke('update_quit'),
+      onState: (cb: (st: UpdateState) => void) => onTauriEvent<UpdateState>('update:state', cb)
     },
-    onMiniCommand: noopUnsub
+    onMiniCommand: (cb: (cmd: MiniCommand) => void) => onTauriEvent<MiniCommand>('mini:command', cb)
   }
 
   ;(window as unknown as { api: Api }).api = api
+}
+
+export function installTauriMiniBridge(): void {
+  if (!isTauri) return
+  if (typeof (window as unknown as { mini?: MiniApi }).mini !== 'undefined') return
+
+  const noop = (): (() => void) => () => {}
+
+  const mini: MiniApi = {
+    command: (command: MiniCommand): void => {
+      void invoke('mini_command', { command })
+    },
+    close: (): void => {
+      void invoke('mini_toggle')
+    },
+    setLyrics: (lyrics: boolean): void => {
+      void invoke('mini_set_look', { patch: { lyrics } })
+    },
+    hidden: (): void => {},
+    onState: (cb: (track: MiniTrack | null) => void) => {
+      void invoke<MiniTrack | null>('mini_last_track').then((t) => t && cb(t))
+      return onTauriEvent<MiniTrack | null>('mini:state', cb)
+    },
+    onLook: (cb: (look: MiniLook) => void) => {
+      void invoke<MiniConfig>('mini_config').then((cfg) =>
+        cb({ opacity: cfg.opacity, width: cfg.width, height: cfg.height, lyrics: cfg.lyrics })
+      )
+      return onTauriEvent<MiniLook>('mini:look', cb)
+    },
+    onShow: noop,
+    onHide: noop
+  }
+
+  ;(window as unknown as { mini: MiniApi }).mini = mini
 }
