@@ -30,6 +30,7 @@ import {
 import { connectMini, useMiniLine, useMiniLook, useMiniVisible } from './store/mini'
 import { connectOffline } from './store/offline'
 import { useSettings } from './store/settings'
+import { useUiMode } from './store/uiMode'
 import { closeToTrayOn } from '../../shared/settings'
 import { connectSync, describeNowPlaying, setSyncEnabled, useSync } from './store/sync'
 import { connectVoice } from './store/voice'
@@ -46,6 +47,7 @@ import SearchPage from './components/SearchPage'
 import SettingsPage from './components/SettingsPage'
 import SimilarPage from './components/SimilarPage'
 import Sidebar from './components/Sidebar'
+import SpatialHud from './components/SpatialHud'
 import ToastHost from './components/ToastHost'
 import PlaylistPicker from './components/PlaylistPicker'
 import ShareDialog from './components/ShareDialog'
@@ -244,6 +246,7 @@ export default function App(): JSX.Element {
   const [limited, setLimited] = useState(false)
   const route = useRoute()
   const track = usePlayer(currentTrack)
+  const uiMode = useUiMode()
   const collapsed = useSettings((s) => s.sidebarCollapsed)
   const visualizer = useSettings((s) => s.visualizer)
   const motionLevel = useSettings((s) => s.motion)
@@ -384,6 +387,20 @@ export default function App(): JSX.Element {
         transition={{ duration: 0.35 }}
       >
         <Login onDone={setAccount} />
+      </motion.div>
+    )
+  } else if (uiMode === 'hud') {
+    screen = (
+      <motion.div
+        key="hud"
+        className="fill"
+        initial={{ opacity: 0, scale: 0.98 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.98 }}
+        transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+      >
+        <SpatialHud account={account} />
+        <ToastHost />
       </motion.div>
     )
   } else {
