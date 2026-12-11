@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { refKey } from '../../../shared/collections'
 import type { Account, Pin } from '../../../shared/types'
 import { coverUrl } from '../lib/cover'
+import { isTauri, rustHud } from '../lib/tauri-bridge'
 import { usePins } from '../store/library'
 import { navigate, openCollection, openSearch, useRoute, type Route } from '../store/nav'
 import { toggleMini, useMiniVisible } from '../store/mini'
@@ -202,7 +203,15 @@ export default function Sidebar({
       </div>
 
       <div className="side-bottom">
-        <NavItem label="Spatial HUD" active={false} collapsed={collapsed} onClick={toggleUiMode}>
+        <NavItem
+          label={isTauri ? 'Spatial HUD (Alt+Space)' : 'Spatial HUD'}
+          active={false}
+          collapsed={collapsed}
+          onClick={() => {
+            if (isTauri) void rustHud.toggle()
+            else toggleUiMode()
+          }}
+        >
           <svg
             width={20}
             height={20}

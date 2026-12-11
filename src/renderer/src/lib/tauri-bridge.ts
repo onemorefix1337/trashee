@@ -74,6 +74,17 @@ export const rustAuth = {
   oauthUrl: (): Promise<string> => invoke('auth_oauth_url')
 }
 
+export const rustHud = {
+  toggle: (): Promise<void> => invoke('hud_toggle'),
+  show: (): Promise<void> => invoke('hud_show'),
+  hide: (): Promise<void> => invoke('hud_hide'),
+  ready: (): Promise<void> => invoke('hud_ready'),
+  getHotkey: (): Promise<string> => invoke('hud_get_hotkey'),
+  setHotkey: (hotkey: string): Promise<string> => invoke('hud_set_hotkey', { hotkey }),
+  onOpen: (cb: () => void): (() => void) => onTauriEvent<void>('hud:open', cb),
+  onClose: (cb: () => void): (() => void) => onTauriEvent<void>('hud:close', cb)
+}
+
 export const rustAudio = {
   syncQueue: (snapshot: Omit<RustQueueSnapshot, 'account'>): Promise<void> =>
     invoke('player_sync_queue', snapshot),

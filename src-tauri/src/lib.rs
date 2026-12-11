@@ -2,6 +2,7 @@ mod audio;
 mod decrypt;
 mod discord;
 mod fallback;
+mod hud;
 mod lyrics;
 mod media_controls;
 mod offline;
@@ -28,6 +29,7 @@ use storage::{
     save_token,
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::{oneshot, RwLock};
 use types::{
     Account, AppInfo, AudioPlayerState, CacheInfo, Collection, CollectionRef, Lyrics,
@@ -86,6 +88,7 @@ pub struct AppState {
     media: OsMediaControls,
     snapshot: RwLock<QueueSnapshot>,
     shuffle_pass: std::sync::Mutex<Option<ShufflePass>>,
+    hud_hotkey: std::sync::Mutex<String>,
 }
 
 impl AppState {
@@ -980,12 +983,66 @@ fn zapret_status() -> ZapretStatus {
     }
 }
 
+#[tauri::command]
+fn hud_toggle(app: AppHandle) {
+    hud::toggle_hud(&app);
+}
+
+#[tauri::command]
+fn hud_show(app: AppHandle) {
+    hud::show_hud(&app);
+}
+
+#[tauri::command]
+fn hud_hide(app: AppHandle) {
+    hud::hide_hud(&app);
+}
+
+#[tauri::command]
+fn hud_ready(app: AppHandle) {
+    hud::mark_hud_ready(&app);
+}
+
+#[tauri::command]
+fn hud_get_hotkey(state: State<'_, AppState>) -> String {
+    state.hud_hotkey.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn hud_set_hotkey(app: AppHandle, state: State<'_, AppState>, hotkey: String) -> Result<String, String> {
+    let clean = hotkey.trim().to_string();
+    if clean.is_empty() {
+        return Err("Пустая комбинация клавиш".to_string());
+    }
+    let old = state.hud_hotkey.lock().unwrap().clone();
+    if old == clean {
+        return Ok(clean);
+    }
+    let gs = app.global_shortcut();
+    let _ = gs.unregister(old.as_str());
+    if let Err(e) = gs.register(clean.as_str()) {
+        let _ = gs.register(old.as_str());
+        return Err(format!("Не удалось назначить клавишу {clean}: {e}"));
+    }
+    *state.hud_hotkey.lock().unwrap() = clean.clone();
+    Ok(clean)
+}
+
 pub fn run() {
     let http = build_yandex_http_client();
     let offline = Arc::new(OfflineLibrary::new());
     let fallback = Arc::new(FallbackManager::new(http.clone()));
 
     let app = tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        hud::toggle_hud(app);
+                    }
+                })
+                .build(),
+        )
         .register_asynchronous_uri_scheme_protocol("trashee-media", {
             let http = http.clone();
             let offline = Arc::clone(&offline);
@@ -1124,12 +1181,29 @@ pub fn run() {
                 media,
                 snapshot: RwLock::new(QueueSnapshot::default()),
                 shuffle_pass: std::sync::Mutex::new(None),
+                hud_hotkey: std::sync::Mutex::new(hud::DEFAULT_HUD_HOTKEY.to_string()),
             };
             app.manage(state);
+
+            if handle
+                .global_shortcut()
+                .register(hud::DEFAULT_HUD_HOTKEY)
+                .is_err()
+            {
+                if handle
+                    .global_shortcut()
+                    .register(hud::FALLBACK_HUD_HOTKEY)
+                    .is_ok()
+                {
+                    *handle.state::<AppState>().hud_hotkey.lock().unwrap() =
+                        hud::FALLBACK_HUD_HOTKEY.to_string();
+                }
+            }
 
             // Tray icon & actions
             tray::setup_tray(&handle, |app, action| match action {
                 "open" => tray::show_or_recreate_main_window(app),
+                "hud" => hud::toggle_hud(app),
                 "toggle" => {
                     let st = app.state::<AppState>();
                     let cur = st.audio.get_state();
@@ -1245,6 +1319,12 @@ pub fn run() {
             discord_presence,
             app_info,
             zapret_status,
+            hud_toggle,
+            hud_show,
+            hud_hide,
+            hud_ready,
+            hud_get_hotkey,
+            hud_set_hotkey,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from 'react'
+import { motion } from 'motion/react'
 import type { Account, Track } from '../../../shared/types'
 import { artistNames, coverUrl, formatTime } from '../lib/cover'
 import { navigate } from '../store/nav'
@@ -37,6 +38,9 @@ import '../assets/hud.css'
 const CLOCK_TICK_MS = 15_000
 const SEARCH_DEBOUNCE_MS = 240
 
+const SPRING_PANEL = { type: 'spring', stiffness: 280, damping: 24, mass: 0.9 } as const
+const SPRING_FAST = { type: 'spring', stiffness: 360, damping: 26 } as const
+
 function formatClock(now: Date): { date: string; time: string } {
   const date = now.toLocaleDateString('en-US', {
     weekday: 'short',
@@ -48,7 +52,19 @@ function formatClock(now: Date): { date: string; time: string } {
   return { date, time: `${hh}:${mm}` }
 }
 
-export default function SpatialHud({ account }: { account: Account }): JSX.Element {
+export interface SpatialHudProps {
+  account: Account
+  overlay?: boolean
+  hotkey?: string
+  onRequestClose?: () => void
+}
+
+export default function SpatialHud({
+  account,
+  overlay = false,
+  hotkey = 'Alt+Space',
+  onRequestClose
+}: SpatialHudProps): JSX.Element {
   const track = usePlayer(currentTrack)
   const queue = usePlayer((s) => s.queue)
   const index = usePlayer((s) => s.index)
@@ -67,11 +83,18 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
   const [results, setResults] = useState<Track[]>([])
   const [searching, setSearching] = useState(false)
   const prevVolumeRef = useRef(1)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), CLOCK_TICK_MS)
     return () => clearInterval(id)
   }, [])
+
+  useEffect(() => {
+    if (!overlay) return
+    const timer = setTimeout(() => searchInputRef.current?.focus(), 60)
+    return () => clearTimeout(timer)
+  }, [overlay])
 
   useEffect(() => {
     let stale = false
@@ -164,47 +187,98 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
   }
 
   const openClassicSettings = (): void => {
+    if (overlay && onRequestClose) {
+      onRequestClose()
+      return
+    }
     navigate({ page: 'settings' })
     setUiMode('classic')
   }
 
+  const handleBackdropClick = (ev: MouseEvent<HTMLDivElement>): void => {
+    if (!overlay || !onRequestClose) return
+    if (ev.target === ev.currentTarget) {
+      onRequestClose()
+    }
+  }
+
   return (
-    <div className="hud-root">
-      {backdropCover && (
+    <motion.div
+      className={`hud-root${overlay ? ' hud-overlay' : ''}`}
+      onClick={handleBackdropClick}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.22, ease: 'easeOut' }}
+    >
+      {!overlay && backdropCover && (
         <div
           className="hud-backdrop"
           style={{ backgroundImage: `url("${backdropCover}")` }}
           aria-hidden="true"
         />
       )}
-      <div className="hud-vignette" aria-hidden="true" />
+      {!overlay && <div className="hud-vignette" aria-hidden="true" />}
 
-      <header className="hud-topbar">
-        <div className="hud-clock-wrap">
+      <header className="hud-topbar" onClick={handleBackdropClick}>
+        <motion.div
+          className="hud-clock-wrap"
+          initial={{ opacity: 0, y: -26, scale: 0.9, filter: 'blur(14px)' }}
+          animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+          exit={{ opacity: 0, y: -18, scale: 0.94, filter: 'blur(10px)' }}
+          transition={SPRING_PANEL}
+        >
           <span className="hud-date">{date}</span>
           <span className="hud-clock">{time}</span>
-        </div>
-        <div className="hud-top-actions">
-          <button
-            className="hud-pill-btn"
-            onClick={() => setUiMode('classic')}
-            title="Вернуться в обычный интерфейс"
-          >
-            Обычный вид
-          </button>
-          <button
-            className="hud-pill-btn"
-            onClick={openClassicSettings}
-            title="Настройки"
-            aria-label="Настройки"
-          >
-            <GearIcon size={15} />
-          </button>
-        </div>
+        </motion.div>
+        <motion.div
+          className="hud-top-actions"
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ ...SPRING_FAST, delay: 0.04 }}
+        >
+          {overlay ? (
+            <button
+              className="hud-pill-btn"
+              onClick={onRequestClose}
+              title={`Скрыть (${hotkey} или Esc)`}
+            >
+              Скрыть ({hotkey})
+            </button>
+          ) : (
+            <>
+              <button
+                className="hud-pill-btn"
+                onClick={() => setUiMode('classic')}
+                title="Вернуться в обычный интерфейс"
+              >
+                Обычный вид
+              </button>
+              <button
+                className="hud-pill-btn"
+                onClick={openClassicSettings}
+                title="Настройки"
+                aria-label="Настройки"
+              >
+                <GearIcon size={15} />
+              </button>
+            </>
+          )}
+        </motion.div>
       </header>
 
-      <div className="hud-stage">
-        <aside className="hud-glass hud-queue-rail" aria-label="Очередь">
+      <div className="hud-stage" onClick={handleBackdropClick}>
+        <motion.aside
+          className="hud-glass hud-queue-rail"
+          aria-label="Очередь"
+          style={{ transformPerspective: 1100 }}
+          initial={{ opacity: 0, x: -56, rotateY: 24, scale: 0.94, filter: 'blur(14px)' }}
+          animate={{ opacity: 1, x: 0, rotateY: 9, scale: 1, filter: 'blur(0px)' }}
+          exit={{ opacity: 0, x: -40, rotateY: 18, scale: 0.94, filter: 'blur(10px)' }}
+          whileHover={{ rotateY: 2 }}
+          transition={{ ...SPRING_PANEL, delay: 0.03 }}
+        >
           <div className="hud-queue-head">
             {coverUrl(track ?? railList[0], '100x100') ? (
               <img src={coverUrl(track ?? railList[0], '100x100') ?? ''} alt="" />
@@ -227,19 +301,21 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
 
           <div className="hud-queue-list">
             {railList.length === 0 ? (
-              <button
+              <motion.button
                 className="hud-queue-item active"
                 onClick={() => void startWave()}
                 style={{ justifyContent: 'center', marginTop: 12 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
               >
                 Запустить Мою волну
-              </button>
+              </motion.button>
             ) : (
               railList.slice(0, 30).map((item, i) => {
                 const isActive = railUsingQueue ? i === index : track?.id === item.id
                 const art = coverUrl(item, '100x100')
                 return (
-                  <button
+                  <motion.button
                     key={`${item.id}-${i}`}
                     className={`hud-queue-item${isActive ? ' active' : ''}`}
                     onClick={() => {
@@ -249,6 +325,11 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
                         playTracks(railList, i)
                       }
                     }}
+                    initial={{ opacity: 0, x: -12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.22, delay: Math.min(i, 10) * 0.025 }}
+                    whileHover={{ x: 3 }}
+                    whileTap={{ scale: 0.98 }}
                   >
                     {art ? (
                       <img src={art} alt="" loading="lazy" />
@@ -259,15 +340,21 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
                       <div className="hud-queue-title">{item.title}</div>
                       <div className="hud-queue-artist">{artistNames(item)}</div>
                     </div>
-                  </button>
+                  </motion.button>
                 )
               })
             )}
           </div>
-        </aside>
+        </motion.aside>
 
         <section className="hud-center">
-          <div className="hud-glass hud-results-card">
+          <motion.div
+            className="hud-glass hud-results-card"
+            initial={{ opacity: 0, y: 20, scale: 0.91, filter: 'blur(16px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: 14, scale: 0.94, filter: 'blur(12px)' }}
+            transition={{ ...SPRING_PANEL, delay: 0.05 }}
+          >
             <div>
               <div className="hud-section-title">
                 <span>{query.trim() ? 'Top Results' : 'Любимое'}</span>
@@ -289,18 +376,23 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
                     const art = coverUrl(item, '200x200')
                     const active = track?.id === item.id
                     return (
-                      <button
+                      <motion.button
                         key={item.id}
                         className={`hud-tile${active ? ' active' : ''}`}
                         onClick={() => playTracks(displayedTracks, i)}
                         title={`${item.title} — ${artistNames(item)}`}
+                        initial={{ opacity: 0, y: 12, scale: 0.9 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ ...SPRING_FAST, delay: 0.08 + i * 0.03 }}
+                        whileHover={{ y: -4, scale: 1.03 }}
+                        whileTap={{ scale: 0.96 }}
                       >
                         <div className="hud-tile-art">
                           {art && <img src={art} alt="" loading="lazy" />}
                         </div>
                         <div className="hud-tile-title">{item.title}</div>
                         <div className="hud-tile-sub">{artistNames(item)}</div>
-                      </button>
+                      </motion.button>
                     )
                   })}
                 </div>
@@ -313,27 +405,39 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
                   <span>Artists</span>
                 </div>
                 <div className="hud-artists-row">
-                  {artists.map((artist) => (
-                    <button
+                  {artists.map((artist, i) => (
+                    <motion.button
                       key={artist.id}
                       className="hud-artist-chip"
                       onClick={() => updateQuery(artist.name)}
                       title={artist.name}
+                      initial={{ opacity: 0, scale: 0.85 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ ...SPRING_FAST, delay: 0.14 + i * 0.025 }}
+                      whileHover={{ scale: 1.08 }}
+                      whileTap={{ scale: 0.94 }}
                     >
                       <div className="hud-artist-avatar">
                         {artist.cover && <img src={artist.cover} alt="" loading="lazy" />}
                       </div>
                       <span className="hud-artist-name">{artist.name}</span>
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </div>
             )}
-          </div>
+          </motion.div>
 
-          <div className="hud-glass hud-search-pill">
+          <motion.div
+            className="hud-glass hud-search-pill"
+            initial={{ opacity: 0, y: 24, scale: 0.94, filter: 'blur(12px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: 16, scale: 0.95, filter: 'blur(8px)' }}
+            transition={{ ...SPRING_PANEL, delay: 0.08 }}
+          >
             <SearchIcon size={17} />
             <input
+              ref={searchInputRef}
               type="text"
               value={query}
               onChange={(ev) => updateQuery(ev.target.value)}
@@ -350,50 +454,62 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
                 ×
               </button>
             )}
-          </div>
+          </motion.div>
 
-          <div className="hud-glass hud-dock">
+          <motion.div
+            className="hud-glass hud-dock"
+            initial={{ opacity: 0, y: 32, scale: 0.93, filter: 'blur(14px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: 22, scale: 0.95, filter: 'blur(10px)' }}
+            transition={{ ...SPRING_PANEL, delay: 0.1 }}
+          >
             <div className="hud-dock-controls">
-              <button
+              <motion.button
                 className="hud-wave-orb"
                 onClick={() => void startWave()}
                 title="Запустить Мою волну"
                 aria-label="Моя волна"
+                whileHover={{ scale: 1.1 }}
+                whileTap={{ scale: 0.92 }}
               >
                 <WaveIcon size={16} />
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 className="hud-icon-btn"
                 onClick={() => void previous()}
                 title="Предыдущий"
                 aria-label="Предыдущий"
+                whileTap={{ scale: 0.88 }}
               >
                 <PrevIcon size={16} />
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 className="hud-icon-btn"
                 onClick={toggle}
                 title={playing ? 'Пауза' : 'Играть'}
                 aria-label={playing ? 'Пауза' : 'Играть'}
+                whileTap={{ scale: 0.88 }}
               >
                 {playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 className="hud-icon-btn"
                 onClick={() => void next(true)}
                 title="Следующий"
                 aria-label="Следующий"
+                whileTap={{ scale: 0.88 }}
               >
                 <NextIcon size={16} />
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 className={`hud-icon-btn${repeat !== 'off' ? ' active' : ''}`}
                 onClick={cycleRepeat}
                 title="Повтор"
                 aria-label="Повтор"
+                whileTap={{ scale: 0.88 }}
               >
                 {repeat === 'one' ? <RepeatOneIcon size={16} /> : <RepeatIcon size={16} />}
-              </button>
+              </motion.button>
             </div>
 
             <div className="hud-dock-track">
@@ -425,31 +541,34 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
             </div>
 
             <div className="hud-dock-right">
-              <button
+              <motion.button
                 className={`hud-icon-btn${isLiked ? ' active' : ''}`}
                 onClick={() => track && void toggleLike(track)}
                 disabled={!track}
                 title="Нравится"
                 aria-label="Нравится"
+                whileTap={{ scale: 0.85 }}
               >
                 <HeartIcon size={16} filled={isLiked} />
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 className={`hud-icon-btn${shuffle ? ' active' : ''}`}
                 onClick={toggleShuffle}
                 title="Перемешать"
                 aria-label="Перемешать"
+                whileTap={{ scale: 0.88 }}
               >
                 <ShuffleIcon size={16} />
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 className="hud-icon-btn"
                 onClick={toggleMute}
                 title="Громкость"
                 aria-label="Громкость"
+                whileTap={{ scale: 0.88 }}
               >
                 <VolumeIcon size={16} />
-              </button>
+              </motion.button>
               <input
                 className="hud-vol-range"
                 type="range"
@@ -461,9 +580,9 @@ export default function SpatialHud({ account }: { account: Account }): JSX.Eleme
                 aria-label="Громкость"
               />
             </div>
-          </div>
+          </motion.div>
         </section>
       </div>
-    </div>
+    </motion.div>
   )
 }
