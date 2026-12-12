@@ -51,6 +51,7 @@ import Sidebar from './components/Sidebar'
 import SpatialHud from './components/SpatialHud'
 import ToastHost from './components/ToastHost'
 import PlaylistPicker from './components/PlaylistPicker'
+import ParticleDissolve from './components/ParticleDissolve'
 import ShareDialog from './components/ShareDialog'
 import UpdateDialog from './components/UpdateDialog'
 import Visualizer from './components/Visualizer'
@@ -570,23 +571,26 @@ export default function App(): JSX.Element {
         className="window-shell"
         initial={{ opacity: 0, scale: 0.95, y: 12, filter: 'blur(8px)' }}
         animate={
-          windowAction === 'closing'
-            ? { opacity: 0, scale: 0.91, y: 20, filter: 'blur(12px)' }
-            : windowAction === 'minimizing'
-              ? { opacity: 0, scale: 0.88, y: 36, filter: 'blur(6px)' }
-              : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
+          windowAction !== 'idle'
+            ? { opacity: 0, scale: 0.95, filter: 'blur(10px)' }
+            : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
         }
-        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        onAnimationComplete={() => {
-          if (windowAction === 'closing') void rustWindow.close()
-          else if (windowAction === 'minimizing') void rustWindow.minimize()
-        }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       >
         <AnimatePresence mode="wait">{screen}</AnimatePresence>
         <PlaylistPicker />
         <ShareDialog />
         <UpdateDialog currentVersion={appInfo?.version ?? ''} />
       </motion.div>
+      {windowAction !== 'idle' && (
+        <ParticleDissolve
+          mode={windowAction}
+          onDone={() => {
+            if (windowAction === 'closing') void rustWindow.close()
+            else if (windowAction === 'minimizing') void rustWindow.minimize()
+          }}
+        />
+      )}
     </MotionConfig>
   )
 }
