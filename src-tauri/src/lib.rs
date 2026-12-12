@@ -95,9 +95,25 @@ pub struct AppState {
     snapshot: RwLock<QueueSnapshot>,
     shuffle_pass: std::sync::Mutex<Option<ShufflePass>>,
     hud_hotkey: std::sync::Mutex<String>,
+    vis_windows: std::sync::Mutex<std::collections::HashSet<String>>,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct LikeSyncEvent {
+    id: String,
+    liked: bool,
 }
 
 impl AppState {
+    fn set_window_visualizer(&self, label: &str, active: bool) {
+        let mut set = self.vis_windows.lock().unwrap();
+        if active {
+            set.insert(label.to_string());
+        } else {
+            set.remove(label);
+        }
+        self.audio.set_visualizer_active(!set.is_empty());
+    }
     fn resolve_login(&self, res: Result<String, String>) {
         if let Some(tx) = self.login_tx.lock().unwrap().take() {
             let _ = tx.send(res);
@@ -526,13 +542,20 @@ async fn ym_liked_ids(state: State<'_, AppState>) -> Result<Vec<String>, String>
 }
 
 #[tauri::command]
-async fn ym_set_like(state: State<'_, AppState>, id: String, liked: bool) -> Result<(), String> {
+async fn ym_set_like(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    liked: bool,
+) -> Result<(), String> {
     state
         .require_api()
         .await?
         .set_like(&id, liked)
         .await
-        .map_err(|e| e.message)
+        .map_err(|e| e.message)?;
+    let _ = app.emit("player:like", LikeSyncEvent { id, liked });
+    Ok(())
 }
 
 #[tauri::command]
@@ -828,8 +851,8 @@ fn player_set_eq(state: State<'_, AppState>, gains: Vec<f32>) {
 }
 
 #[tauri::command]
-fn player_set_visualizer_active(state: State<'_, AppState>, active: bool) {
-    state.audio.set_visualizer_active(active);
+fn player_set_visualizer_active(window: tauri::Window, state: State<'_, AppState>, active: bool) {
+    state.set_window_visualizer(window.label(), active);
 }
 
 /* ---------- Settings, Cache, Fallback, Integrations ---------- */
@@ -1252,6 +1275,22 @@ fn hud_ready(app: AppHandle) {
 }
 
 #[tauri::command]
+async fn hud_open_from_main(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        hud::switch_from_main(&h);
+    });
+}
+
+#[tauri::command]
+async fn hud_open_main(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        hud::open_main_from_hud(&h);
+    });
+}
+
+#[tauri::command]
 fn hud_get_hotkey(state: State<'_, AppState>) -> String {
     state.hud_hotkey.lock().unwrap().clone()
 }
@@ -1446,6 +1485,7 @@ pub fn run() {
                 snapshot: RwLock::new(QueueSnapshot::default()),
                 shuffle_pass: std::sync::Mutex::new(None),
                 hud_hotkey: std::sync::Mutex::new(active_hotkey),
+                vis_windows: std::sync::Mutex::new(std::collections::HashSet::new()),
             };
             app.manage(state);
 
@@ -1502,6 +1542,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                window
+                    .app_handle()
+                    .state::<AppState>()
+                    .set_window_visualizer(window.label(), false);
+            }
             if window.label() == OAUTH_WINDOW_LABEL {
                 if let WindowEvent::Destroyed = event {
                     window
@@ -1521,7 +1567,7 @@ pub fn run() {
                     {
                         // Let the window close & unload WebView2 completely (~0 MB UI RAM!),
                         // while ExitRequested below keeps the Rust audio engine alive in tray!
-                        st.audio.set_visualizer_active(false);
+                        st.set_window_visualizer(window.label(), false);
                     }
                 }
             }
@@ -1612,6 +1658,8 @@ pub fn run() {
             hud_show,
             hud_hide,
             hud_ready,
+            hud_open_from_main,
+            hud_open_main,
             hud_get_hotkey,
             hud_set_hotkey,
             window_minimize,

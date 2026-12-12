@@ -126,7 +126,22 @@ pub fn toggle_hud(app: &AppHandle) {
 }
 
 pub fn hide_hud(app: &AppHandle) {
+    if let Some(state) = app.try_state::<crate::AppState>() {
+        state.set_window_visualizer(HUD_WINDOW_LABEL, false);
+    }
     if let Some(win) = app.get_webview_window(HUD_WINDOW_LABEL) {
         let _ = win.hide();
     }
+}
+
+pub fn switch_from_main(app: &AppHandle) {
+    show_hud(app);
+    if let Some(main_win) = app.get_webview_window(crate::tray::MAIN_WINDOW_LABEL) {
+        let _ = main_win.hide();
+    }
+}
+
+pub fn open_main_from_hud(app: &AppHandle) {
+    hide_hud(app);
+    crate::tray::show_or_recreate_main_window(app);
 }

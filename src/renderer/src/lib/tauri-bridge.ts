@@ -80,6 +80,8 @@ export const rustHud = {
   show: (): Promise<void> => invoke('hud_show'),
   hide: (): Promise<void> => invoke('hud_hide'),
   ready: (): Promise<void> => invoke('hud_ready'),
+  openFromMain: (): Promise<void> => invoke('hud_open_from_main'),
+  openMain: (): Promise<void> => invoke('hud_open_main'),
   getHotkey: (): Promise<string> => invoke('hud_get_hotkey'),
   setHotkey: (hotkey: string): Promise<string> => invoke('hud_set_hotkey', { hotkey }),
   onOpen: (cb: () => void): (() => void) => onTauriEvent<void>('hud:open', cb),
@@ -118,7 +120,9 @@ export const rustAudio = {
   onSnapshot: (cb: (snap: RustQueueSnapshot) => void): (() => void) =>
     onTauriEvent<RustQueueSnapshot>('player:snapshot', cb),
   onSpectrum: (cb: (bars: number[]) => void): (() => void) =>
-    onTauriEvent<number[]>('player:spectrum', cb)
+    onTauriEvent<number[]>('player:spectrum', cb),
+  onLike: (cb: (ev: { id: string; liked: boolean }) => void): (() => void) =>
+    onTauriEvent<{ id: string; liked: boolean }>('player:like', cb)
 }
 
 export function installTauriBridge(): void {

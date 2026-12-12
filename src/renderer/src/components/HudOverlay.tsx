@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import type { Account } from '../../../shared/types'
-import { rustHud } from '../lib/tauri-bridge'
+import { rustAudio, rustHud } from '../lib/tauri-bridge'
 import { loadLikedIds } from '../store/player'
 import PlaylistPicker from './PlaylistPicker'
 import SpatialHud from './SpatialHud'
@@ -31,6 +31,13 @@ export default function HudOverlay(): JSX.Element {
       void rustHud.hide()
     }, 320)
   }, [])
+
+  useEffect(() => {
+    void rustAudio.setVisualizerActive(visible)
+    return () => {
+      void rustAudio.setVisualizerActive(false)
+    }
+  }, [visible])
 
   useEffect(() => {
     void rustHud

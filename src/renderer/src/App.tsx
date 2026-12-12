@@ -545,8 +545,8 @@ export default function App(): JSX.Element {
               <button
                 type="button"
                 className="hud-launch-pill"
-                onClick={() => void rustHud.toggle()}
-                title="Открыть Spatial HUD поверх всех окон (Alt+Space)"
+                onClick={() => void rustHud.openFromMain()}
+                title="Перейти в Spatial HUD (Alt+Space)"
               >
                 <span className="hud-launch-dot" aria-hidden="true" />
                 <span>HUD</span>

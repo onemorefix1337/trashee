@@ -653,7 +653,7 @@ export default function SettingsPage({
                     .catch((e) => showToast(String(e)))
                 }}
               />
-              <button className="chip accent" onClick={() => void rustHud.toggle()}>
+              <button className="chip accent" onClick={() => void rustHud.openFromMain()}>
                 Открыть HUD
               </button>
             </div>

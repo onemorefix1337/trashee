@@ -5,11 +5,13 @@ import {
   useState,
   type CSSProperties,
   type JSX,
-  type MouseEvent
+  type MouseEvent,
+  type PointerEvent
 } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { Account, Track } from '../../../shared/types'
+import type { Account, PlaylistInfo, Track } from '../../../shared/types'
 import { artistNames, coverUrl, dominantColor, formatTime, type Rgb } from '../lib/cover'
+import { rustHud } from '../lib/tauri-bridge'
 import { navigate } from '../store/nav'
 import { openPlaylistPicker } from '../store/picker'
 import {
@@ -27,7 +29,9 @@ import {
   toggleShuffle,
   usePlayer
 } from '../store/player'
+import { showToast } from '../store/toast'
 import { setUiMode } from '../store/uiMode'
+import HudSpectrum from './HudSpectrum'
 import {
   GearIcon,
   HeartIcon,
@@ -51,11 +55,12 @@ const CLOCK_TICK_MS = 15_000
 const SEARCH_DEBOUNCE_MS = 220
 const DEFAULT_HUD_ACCENT: Rgb = [192, 132, 252]
 
-const SPRING_PANEL = { type: 'spring', stiffness: 270, damping: 25, mass: 0.9 } as const
+const SPRING_PANEL = { type: 'spring', stiffness: 265, damping: 24, mass: 0.88 } as const
 const SPRING_FAST = { type: 'spring', stiffness: 380, damping: 27 } as const
 
 type HudView = 'browse' | 'stage'
-type StageTab = 'upnext' | 'queue'
+type BrowseTab = 'liked' | 'playlists'
+type StageTab = 'upnext' | 'liked' | 'playlists'
 
 function formatClock(now: Date): { date: string; time: string } {
   const date = now.toLocaleDateString('en-US', {
@@ -66,6 +71,25 @@ function formatClock(now: Date): { date: string; time: string } {
   const hh = String(now.getHours())
   const mm = String(now.getMinutes()).padStart(2, '0')
   return { date, time: `${hh}:${mm}` }
+}
+
+function HudEqBars({ active }: { active: boolean }): JSX.Element {
+  return (
+    <span className={`hud-eq${active ? ' playing' : ''}`} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  )
+}
+
+function updateGlassSpotlight(ev: PointerEvent<HTMLElement>): void {
+  const el = ev.currentTarget
+  const r = el.getBoundingClientRect()
+  const x = ev.clientX - r.left
+  const y = ev.clientY - r.top
+  el.style.setProperty('--mx', `${x.toFixed(0)}px`)
+  el.style.setProperty('--my', `${y.toFixed(0)}px`)
 }
 
 export interface SpatialHudProps {
@@ -94,13 +118,16 @@ export default function SpatialHud({
   const wave = usePlayer((s) => s.wave)
 
   const [view, setView] = useState<HudView>('browse')
+  const [browseTab, setBrowseTab] = useState<BrowseTab>('liked')
   const [stageTab, setStageTab] = useState<StageTab>('upnext')
   const [now, setNow] = useState(() => new Date())
   const [query, setQuery] = useState('')
   const [liked, setLiked] = useState<Track[]>([])
+  const [playlists, setPlaylists] = useState<PlaylistInfo[]>([])
   const [results, setResults] = useState<Track[]>([])
   const [searching, setSearching] = useState(false)
   const [accentRgb, setAccentRgb] = useState<Rgb>(DEFAULT_HUD_ACCENT)
+  const rootRef = useRef<HTMLDivElement>(null)
   const prevVolumeRef = useRef(1)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -158,6 +185,12 @@ export default function SpatialHud({
         if (!stale) setLiked(items)
       })
       .catch(() => {})
+    void window.api
+      .playlists()
+      .then((items) => {
+        if (!stale) setPlaylists(items)
+      })
+      .catch(() => {})
     return () => {
       stale = true
     }
@@ -194,6 +227,20 @@ export default function SpatialHud({
     } else {
       setSearching(true)
     }
+  }
+
+  const playPlaylist = (pl: PlaylistInfo): void => {
+    void window.api
+      .collection(pl.ref)
+      .then((col) => {
+        if (col.tracks.length === 0) {
+          showToast(`В плейлисте «${pl.title}» нет треков`)
+          return
+        }
+        playTracks(col.tracks, 0)
+        showToast(`Играет «${pl.title}»`)
+      })
+      .catch(() => showToast(`Не удалось открыть «${pl.title}»`))
   }
 
   const displayedTracks = useMemo(() => {
@@ -245,8 +292,8 @@ export default function SpatialHud({
   }
 
   const openClassicSettings = (): void => {
-    if (overlay && onRequestClose) {
-      onRequestClose()
+    if (overlay) {
+      void rustHud.openMain()
       return
     }
     navigate({ page: 'settings' })
@@ -269,6 +316,7 @@ export default function SpatialHud({
 
   return (
     <motion.div
+      ref={rootRef}
       className={`hud-root${overlay ? ' hud-overlay' : ''}`}
       style={hudStyle}
       data-hud-dismiss="true"
@@ -276,7 +324,7 @@ export default function SpatialHud({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.22, ease: 'easeOut' }}
+      transition={{ duration: 0.24, ease: 'easeOut' }}
     >
       {!overlay && backdropCover && (
         <div
@@ -312,20 +360,30 @@ export default function SpatialHud({
             type="button"
             className={`hud-pill-btn${view === 'stage' ? ' active' : ''}`}
             onClick={() => setView((v) => (v === 'browse' ? 'stage' : 'browse'))}
-            title="Переключить режим (Tab)"
+            title="Переключить вид (Tab)"
           >
             {view === 'browse' ? <StageViewIcon size={14} /> : <SearchIcon size={14} />}
             <span>{view === 'browse' ? 'Плеер' : 'Поиск'}</span>
           </button>
           {overlay ? (
-            <button
-              type="button"
-              className="hud-pill-btn"
-              onClick={onRequestClose}
-              title={`Скрыть (${hotkey} или Esc)`}
-            >
-              {hotkey}
-            </button>
+            <>
+              <button
+                type="button"
+                className="hud-pill-btn"
+                onClick={() => void rustHud.openMain()}
+                title="Открыть основное окно trashee"
+              >
+                Окно trashee
+              </button>
+              <button
+                type="button"
+                className="hud-pill-btn subtle"
+                onClick={onRequestClose}
+                title={`Скрыть (${hotkey} или Esc)`}
+              >
+                {hotkey}
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -361,7 +419,6 @@ export default function SpatialHud({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
           >
-            {/* Floating perspective track stream (Figma Ref 1 left column) */}
             <motion.aside
               className="hud-rail-floating"
               aria-label="Очередь"
@@ -419,7 +476,7 @@ export default function SpatialHud({
                         }}
                         initial={{ opacity: 0, x: -10 }}
                         animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.2, delay: Math.min(i, 8) * 0.024 }}
+                        transition={{ duration: 0.2, delay: Math.min(i, 8) * 0.022 }}
                         whileHover={{ x: 4 }}
                         whileTap={{ scale: 0.98 }}
                       >
@@ -432,6 +489,7 @@ export default function SpatialHud({
                           <div className="hud-queue-title">{item.title}</div>
                           <div className="hud-queue-artist">{artistNames(item)}</div>
                         </div>
+                        {isActive && <HudEqBars active={playing} />}
                       </motion.button>
                     )
                   })
@@ -442,17 +500,86 @@ export default function SpatialHud({
             <section className="hud-center" data-hud-dismiss="true">
               <motion.div
                 className="hud-glass hud-results-card"
+                onPointerMove={updateGlassSpotlight}
                 initial={{ opacity: 0, y: 18, scale: 0.92, filter: 'blur(14px)' }}
                 animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
                 exit={{ opacity: 0, y: 12, scale: 0.94, filter: 'blur(10px)' }}
                 transition={{ ...SPRING_PANEL, delay: 0.04 }}
               >
-                <div>
+                <div className="hud-glass-sheen" aria-hidden="true" />
+                <div className="hud-results-inner">
                   <div className="hud-section-title">
-                    <span>{query.trim() ? 'Top Results' : 'Любимые треки'}</span>
-                    {searching && <span className="hud-searching-tag">Поиск…</span>}
+                    <span>
+                      {query.trim()
+                        ? 'Top Results'
+                        : browseTab === 'playlists'
+                          ? 'Плейлисты'
+                          : 'Любимые треки'}
+                    </span>
+                    {query.trim() ? (
+                      searching && <span className="hud-searching-tag">Поиск…</span>
+                    ) : (
+                      <div className="hud-mini-tabs">
+                        <button
+                          type="button"
+                          className={`hud-mini-tab${browseTab === 'liked' ? ' active' : ''}`}
+                          onClick={() => setBrowseTab('liked')}
+                        >
+                          Треки
+                        </button>
+                        <button
+                          type="button"
+                          className={`hud-mini-tab${browseTab === 'playlists' ? ' active' : ''}`}
+                          onClick={() => setBrowseTab('playlists')}
+                        >
+                          Плейлисты
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  {displayedTracks.length === 0 ? (
+
+                  {!query.trim() && browseTab === 'playlists' ? (
+                    playlists.length === 0 ? (
+                      <div className="hud-empty-note">Плейлисты пока не загружены</div>
+                    ) : (
+                      <div className="hud-grid">
+                        {playlists.slice(0, 6).map((pl, i) => {
+                          const art = pl.coverUri
+                            ? coverUrl({ coverUri: pl.coverUri }, '200x200')
+                            : null
+                          return (
+                            <motion.button
+                              type="button"
+                              key={pl.key}
+                              className="hud-tile"
+                              onClick={() => playPlaylist(pl)}
+                              title={pl.title}
+                              initial={{ opacity: 0, y: 10, scale: 0.92 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              transition={{ ...SPRING_FAST, delay: 0.05 + i * 0.025 }}
+                              whileHover={{ y: -4, scale: 1.03 }}
+                              whileTap={{ scale: 0.96 }}
+                            >
+                              <div className="hud-tile-art">
+                                {art ? (
+                                  <img src={art} alt="" loading="lazy" />
+                                ) : (
+                                  <div className="hud-tile-placeholder">
+                                    <WaveIcon size={22} />
+                                  </div>
+                                )}
+                                <span className="hud-tile-play">
+                                  <PlayIcon size={14} />
+                                </span>
+                              </div>
+                              <div className="hud-tile-title">{pl.title}</div>
+                              <div className="hud-tile-sub">{pl.trackCount} треков</div>
+                            </motion.button>
+                          )
+                        })}
+                      </div>
+                    )
+                  ) : displayedTracks.length === 0 ? (
                     <div className="hud-empty-note">
                       {query.trim()
                         ? searching
@@ -480,6 +607,9 @@ export default function SpatialHud({
                           >
                             <div className="hud-tile-art">
                               {art && <img src={art} alt="" loading="lazy" />}
+                              <span className="hud-tile-play">
+                                {active && playing ? <HudEqBars active /> : <PlayIcon size={14} />}
+                              </span>
                             </div>
                             <div className="hud-tile-title">{item.title}</div>
                             <div className="hud-tile-sub">{artistNames(item)}</div>
@@ -490,8 +620,8 @@ export default function SpatialHud({
                   )}
                 </div>
 
-                {artists.length > 0 && (
-                  <div>
+                {artists.length > 0 && (query.trim() || browseTab === 'liked') && (
+                  <div className="hud-results-inner">
                     <div className="hud-section-title">
                       <span>Artists</span>
                     </div>
@@ -564,6 +694,8 @@ export default function SpatialHud({
                 exit={{ opacity: 0, y: 18, scale: 0.95, filter: 'blur(8px)' }}
                 transition={{ ...SPRING_PANEL, delay: 0.09 }}
               >
+                <HudSpectrum accentRgb={accentRgb} variant="dock" bassTargetRef={rootRef} />
+
                 <div className="hud-dock-controls">
                   <motion.button
                     type="button"
@@ -712,7 +844,6 @@ export default function SpatialHud({
             </section>
           </motion.div>
         ) : (
-          /* Expanded Now Playing + Up Next Spatial Panel (Figma Reference 2) */
           <motion.div
             key="hud-expanded-stage"
             className="hud-expanded-wrap"
@@ -722,11 +853,12 @@ export default function SpatialHud({
             exit={{ opacity: 0, scale: 0.94, y: 12, filter: 'blur(12px)' }}
             transition={SPRING_PANEL}
           >
-            <div className="hud-expanded-panel">
+            <div className="hud-expanded-panel" onPointerMove={updateGlassSpotlight}>
               <div className="hud-expanded-glow" aria-hidden="true" />
+              <div className="hud-glass-sheen" aria-hidden="true" />
               <div className="hud-expanded-scan" aria-hidden="true" />
+              <div className="hud-prismatic-rim" aria-hidden="true" />
 
-              {/* Left Queue / Up Next column */}
               <aside className="hud-expanded-left">
                 <div className="hud-stage-tabs" role="tablist">
                   <button
@@ -741,16 +873,58 @@ export default function SpatialHud({
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={stageTab === 'queue'}
-                    className={`hud-stage-tab${stageTab === 'queue' ? ' active' : ''}`}
-                    onClick={() => setStageTab('queue')}
+                    aria-selected={stageTab === 'liked'}
+                    className={`hud-stage-tab${stageTab === 'liked' ? ' active' : ''}`}
+                    onClick={() => setStageTab('liked')}
                   >
                     ЛЮБИМОЕ
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={stageTab === 'playlists'}
+                    className={`hud-stage-tab${stageTab === 'playlists' ? ' active' : ''}`}
+                    onClick={() => setStageTab('playlists')}
+                  >
+                    ПЛЕЙЛИСТЫ
                   </button>
                 </div>
 
                 <div className="hud-expanded-list">
-                  {stageList.length === 0 ? (
+                  {stageTab === 'playlists' ? (
+                    playlists.length === 0 ? (
+                      <div
+                        className="hud-empty-note"
+                        style={{ textAlign: 'center', marginTop: 40 }}
+                      >
+                        Нет плейлистов
+                      </div>
+                    ) : (
+                      playlists.map((pl) => {
+                        const art = pl.coverUri
+                          ? coverUrl({ coverUri: pl.coverUri }, '100x100')
+                          : null
+                        return (
+                          <button
+                            type="button"
+                            key={pl.key}
+                            className="hud-expanded-row"
+                            onClick={() => playPlaylist(pl)}
+                          >
+                            {art ? (
+                              <img src={art} alt="" loading="lazy" />
+                            ) : (
+                              <div className="hud-queue-head-fallback" />
+                            )}
+                            <div className="hud-queue-meta">
+                              <div className="hud-queue-title">{pl.title}</div>
+                              <div className="hud-queue-artist">{pl.trackCount} треков</div>
+                            </div>
+                          </button>
+                        )
+                      })
+                    )
+                  ) : stageList.length === 0 ? (
                     <div className="hud-empty-note" style={{ textAlign: 'center', marginTop: 40 }}>
                       Очередь пуста
                     </div>
@@ -782,6 +956,7 @@ export default function SpatialHud({
                             <div className="hud-queue-title">{item.title}</div>
                             <div className="hud-queue-artist">{artistNames(item)}</div>
                           </div>
+                          {isActive && <HudEqBars active={playing} />}
                         </button>
                       )
                     })
@@ -789,25 +964,29 @@ export default function SpatialHud({
                 </div>
               </aside>
 
-              {/* Right Hero Now Playing Showcase */}
               <section className="hud-expanded-right">
+                <HudSpectrum accentRgb={accentRgb} variant="stage" bassTargetRef={rootRef} />
+
                 <div className="hud-hero-body">
-                  <motion.div
-                    key={track?.id ?? 'empty'}
-                    className={`hud-hero-art-wrap${playing ? ' playing' : ''}`}
-                    initial={{ opacity: 0, scale: 0.92 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={SPRING_PANEL}
-                  >
-                    <div className="hud-hero-aura" aria-hidden="true" />
-                    {heroCover ? (
-                      <img src={heroCover} alt="" className="hud-hero-art" />
-                    ) : (
-                      <div className="hud-hero-art hud-hero-art-empty">
-                        <WaveIcon size={44} />
-                      </div>
-                    )}
-                  </motion.div>
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={track?.id ?? 'empty'}
+                      className={`hud-hero-art-wrap${playing ? ' playing' : ''}`}
+                      initial={{ opacity: 0, scale: 0.9, filter: 'blur(10px)' }}
+                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, scale: 0.94, filter: 'blur(8px)' }}
+                      transition={SPRING_PANEL}
+                    >
+                      <div className="hud-hero-aura" aria-hidden="true" />
+                      {heroCover ? (
+                        <img src={heroCover} alt="" className="hud-hero-art" />
+                      ) : (
+                        <div className="hud-hero-art hud-hero-art-empty">
+                          <WaveIcon size={44} />
+                        </div>
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
 
                   <div className="hud-hero-meta">
                     <h2 className="hud-hero-title">
@@ -881,8 +1060,8 @@ export default function SpatialHud({
                         className="hud-play-orb"
                         onClick={toggle}
                         title={playing ? 'Пауза' : 'Играть'}
-                        whileHover={{ scale: 1.07 }}
-                        whileTap={{ scale: 0.93 }}
+                        whileHover={{ scale: 1.08 }}
+                        whileTap={{ scale: 0.92 }}
                       >
                         {playing ? <PauseIcon size={21} /> : <PlayIcon size={21} />}
                       </motion.button>
@@ -901,6 +1080,7 @@ export default function SpatialHud({
                         onClick={() => track && void toggleLike(track)}
                         disabled={!track}
                         title="Нравится"
+                        animate={isLiked ? { scale: [1, 1.25, 1] } : undefined}
                         whileTap={{ scale: 0.85 }}
                       >
                         <HeartIcon size={17} filled={isLiked} />
