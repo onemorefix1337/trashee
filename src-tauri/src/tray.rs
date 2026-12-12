@@ -37,6 +37,7 @@ where
     F: Fn(&AppHandle, &str) + Send + Sync + 'static,
 {
     let open_item = MenuItem::with_id(app, "open", "Открыть trashee", true, None::<&str>)?;
+    let hud_item = MenuItem::with_id(app, "hud", "Spatial HUD", true, None::<&str>)?;
     let toggle_item = MenuItem::with_id(app, "toggle", "Пауза / Продолжить", true, None::<&str>)?;
     let next_item = MenuItem::with_id(app, "next", "Следующий трек", true, None::<&str>)?;
     let prev_item = MenuItem::with_id(app, "prev", "Предыдущий трек", true, None::<&str>)?;
@@ -47,6 +48,7 @@ where
         app,
         &[
             &open_item,
+            &hud_item,
             &sep,
             &toggle_item,
             &next_item,

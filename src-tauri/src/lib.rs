@@ -1273,6 +1273,7 @@ fn hud_set_hotkey(app: AppHandle, state: State<'_, AppState>, hotkey: String) ->
         return Err(format!("Не удалось назначить клавишу {clean}: {e}"));
     }
     *state.hud_hotkey.lock().unwrap() = clean.clone();
+    hud::save_hotkey(&clean);
     Ok(clean)
 }
 
@@ -1281,7 +1282,16 @@ pub fn run() {
     let offline = Arc::new(OfflineLibrary::new());
     let fallback = Arc::new(FallbackManager::new(http.clone()));
 
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        let h = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            tray::show_or_recreate_main_window(&h);
+        });
+    }));
+
+    let app = builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -1418,6 +1428,7 @@ pub fn run() {
                 });
             });
 
+            let active_hotkey = hud::register_initial_hotkey(&handle);
             let state = AppState {
                 http,
                 api: RwLock::new(None),
@@ -1434,13 +1445,17 @@ pub fn run() {
                 updater: UpdateManager::new(),
                 snapshot: RwLock::new(QueueSnapshot::default()),
                 shuffle_pass: std::sync::Mutex::new(None),
-                hud_hotkey: std::sync::Mutex::new(hud::DEFAULT_HUD_HOTKEY.to_string()),
+                hud_hotkey: std::sync::Mutex::new(active_hotkey),
             };
             app.manage(state);
 
             // Tray icon & actions
             tray::setup_tray(&handle, |app, action| match action {
                 "open" => tray::show_or_recreate_main_window(app),
+                "hud" => {
+                    let h = app.clone();
+                    let _ = app.run_on_main_thread(move || hud::toggle_hud(&h));
+                }
                 "toggle" => {
                     let st = app.state::<AppState>();
                     let cur = st.audio.get_state();

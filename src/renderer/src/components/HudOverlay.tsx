@@ -3,7 +3,9 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import type { Account } from '../../../shared/types'
 import { rustHud } from '../lib/tauri-bridge'
 import { loadLikedIds } from '../store/player'
+import PlaylistPicker from './PlaylistPicker'
 import SpatialHud from './SpatialHud'
+import ToastHost from './ToastHost'
 
 const FALLBACK_ACCOUNT: Account = { uid: 0, login: 'trashee', hasPlus: false }
 
@@ -56,6 +58,7 @@ export default function HudOverlay(): JSX.Element {
       clearHideTimer()
       setOpenSeq((s) => s + 1)
       setVisible(true)
+      void loadLikedIds()
       void window.api.restoreSession().then((res) => {
         if (res.status === 'ok') {
           setAccount(res.account)
@@ -125,6 +128,8 @@ export default function HudOverlay(): JSX.Element {
           </motion.div>
         )}
       </AnimatePresence>
+      <PlaylistPicker />
+      <ToastHost />
     </MotionConfig>
   )
 }

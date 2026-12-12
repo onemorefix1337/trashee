@@ -1,12 +1,50 @@
+use crate::storage::app_data_dir;
+use std::fs;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 pub const HUD_WINDOW_LABEL: &str = "hud";
 pub const DEFAULT_HUD_HOTKEY: &str = "Alt+Space";
-#[allow(dead_code)]
 pub const FALLBACK_HUD_HOTKEY: &str = "CommandOrControl+Shift+Space";
+
+fn hotkey_file() -> std::path::PathBuf {
+    app_data_dir().join("hud-hotkey")
+}
+
+pub fn load_saved_hotkey() -> String {
+    if let Ok(raw) = fs::read_to_string(hotkey_file()) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    DEFAULT_HUD_HOTKEY.to_string()
+}
+
+pub fn save_hotkey(hotkey: &str) {
+    let _ = fs::write(hotkey_file(), hotkey.trim());
+}
+
+pub fn register_initial_hotkey(app: &AppHandle) -> String {
+    let preferred = load_saved_hotkey();
+    let gs = app.global_shortcut();
+    let mut candidates = vec![preferred.clone()];
+    if preferred != DEFAULT_HUD_HOTKEY {
+        candidates.push(DEFAULT_HUD_HOTKEY.to_string());
+    }
+    if preferred != FALLBACK_HUD_HOTKEY {
+        candidates.push(FALLBACK_HUD_HOTKEY.to_string());
+    }
+    for cand in candidates {
+        if gs.register(cand.as_str()).is_ok() {
+            return cand;
+        }
+    }
+    preferred
+}
 
 fn monitor_logical_bounds(app: &AppHandle) -> (f64, f64, f64, f64) {
     if let Ok(Some(mon)) = app.primary_monitor() {

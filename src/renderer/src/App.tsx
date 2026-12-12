@@ -30,7 +30,7 @@ import {
 import { connectMini, useMiniLine, useMiniLook, useMiniVisible } from './store/mini'
 import { connectOffline } from './store/offline'
 import { useSettings } from './store/settings'
-import { isTauri, rustWindow } from './lib/tauri-bridge'
+import { isTauri, rustHud, rustWindow } from './lib/tauri-bridge'
 import { useUiMode } from './store/uiMode'
 import { closeToTrayOn } from '../../shared/settings'
 import { connectSync, describeNowPlaying, setSyncEnabled, useSync } from './store/sync'
@@ -541,13 +541,24 @@ export default function App(): JSX.Element {
         <div className="titlebar" data-tauri-drag-region>
           <BackButton />
           {isTauri && (
-            <WindowControls
-              maximized={maximized}
-              disabled={windowAction !== 'idle'}
-              onMinimize={() => startWindowAction('minimizing')}
-              onToggleMaximize={handleToggleMaximize}
-              onClose={() => startWindowAction('closing')}
-            />
+            <div className="titlebar-right">
+              <button
+                type="button"
+                className="hud-launch-pill"
+                onClick={() => void rustHud.toggle()}
+                title="Открыть Spatial HUD поверх всех окон (Alt+Space)"
+              >
+                <span className="hud-launch-dot" aria-hidden="true" />
+                <span>HUD</span>
+              </button>
+              <WindowControls
+                maximized={maximized}
+                disabled={windowAction !== 'idle'}
+                onMinimize={() => startWindowAction('minimizing')}
+                onToggleMaximize={handleToggleMaximize}
+                onClose={() => startWindowAction('closing')}
+              />
+            </div>
           )}
         </div>
 

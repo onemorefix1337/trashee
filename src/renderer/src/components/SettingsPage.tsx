@@ -14,8 +14,10 @@ import {
   useMiniVisible
 } from '../store/mini'
 import { DEFAULT_MINI_LOOK, MINI_LIMITS } from '../../../shared/mini'
+import { isTauri, rustHud } from '../lib/tauri-bridge'
 import { trackWord } from '../lib/cover'
 import { updateSettings, useSettings } from '../store/settings'
+import { showToast } from '../store/toast'
 import { formatBytes, useAppInfo, useUpdate } from '../store/update'
 import EqualizerPanel from './EqualizerPanel'
 import PositionPicker from './PositionPicker'
@@ -513,9 +515,16 @@ export default function SettingsPage({
   // Discord needs an application registered by whoever builds the app; without one the row stays hidden.
   const [discordAvailable, setDiscordAvailable] = useState(false)
   const [preferUncensored, setPreferUncensored] = useState(false)
+  const [hudHotkey, setHudHotkey] = useState('Alt+Space')
   useEffect(() => {
     void window.api.discordAvailable().then(setDiscordAvailable)
     void window.api.getPreferUncensored().then(setPreferUncensored)
+    if (isTauri) {
+      void rustHud
+        .getHotkey()
+        .then((hk) => hk && setHudHotkey(hk))
+        .catch(() => {})
+    }
   }, [])
   const miniVisible = useMiniVisible()
   const miniAnchor = useMiniAnchor()
@@ -620,6 +629,36 @@ export default function SettingsPage({
             onChange={(checked) => updateSettings({ closeToTray: checked })}
           />
         </Row>
+        {isTauri && (
+          <Row
+            title="Spatial HUD (поверх окон)"
+            hint={`Открывается поверх любого рабочего стола по ${hudHotkey}.`}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Segmented
+                label="Клавиша Spatial HUD"
+                options={[
+                  { value: 'Alt+Space', label: 'Alt+Space' },
+                  { value: 'CommandOrControl+Shift+Space', label: 'Ctrl+Shift+Space' },
+                  { value: 'Alt+Shift+Space', label: 'Alt+Shift+Space' }
+                ]}
+                value={hudHotkey}
+                onChange={(nextHk) => {
+                  void rustHud
+                    .setHotkey(nextHk)
+                    .then((applied) => {
+                      setHudHotkey(applied)
+                      showToast(`Хоткей HUD: ${applied}`)
+                    })
+                    .catch((e) => showToast(String(e)))
+                }}
+              />
+              <button className="chip accent" onClick={() => void rustHud.toggle()}>
+                Открыть HUD
+              </button>
+            </div>
+          </Row>
+        )}
       </Section>
 
       <Section title="Синхронизация" index={3}>

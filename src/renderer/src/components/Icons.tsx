@@ -174,3 +174,16 @@ export const BypassIcon = (p: IconProps): JSX.Element => (
     <path d="m9 12 2 2 4-4" />
   </Svg>
 )
+export const PlusSquareIcon = (p: IconProps): JSX.Element => (
+  <Svg {...p}>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+    <path d="M12 8.2v7.6M8.2 12h7.6" />
+  </Svg>
+)
+export const StageViewIcon = (p: IconProps): JSX.Element => (
+  <Svg {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="3.2" />
+    <path d="M9.5 4.5v15" />
+    <circle cx="15" cy="11" r="2" fill="currentColor" stroke="none" />
+  </Svg>
+)
