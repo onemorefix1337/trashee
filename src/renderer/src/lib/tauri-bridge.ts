@@ -86,6 +86,12 @@ export const rustHud = {
   onClose: (cb: () => void): (() => void) => onTauriEvent<void>('hud:close', cb)
 }
 
+export const rustWindow = {
+  minimize: (): Promise<void> => invoke('window_minimize'),
+  toggleMaximize: (): Promise<void> => invoke('window_toggle_maximize'),
+  close: (): Promise<void> => invoke('window_close')
+}
+
 export const rustAudio = {
   syncQueue: (snapshot: Omit<RustQueueSnapshot, 'account'>): Promise<void> =>
     invoke('player_sync_queue', snapshot),

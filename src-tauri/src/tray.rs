@@ -21,13 +21,11 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
     .title("trashee")
     .inner_size(1160.0, 760.0)
     .min_inner_size(820.0, 580.0)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
     .resizable(true)
     .visible(true);
-
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
 
     if let Ok(win) = builder.build() {
         let _ = win.set_focus();

@@ -1182,6 +1182,37 @@ fn update_quit(app: AppHandle, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+fn window_minimize(app: AppHandle) {
+    if let Some(win) = app.get_webview_window(tray::MAIN_WINDOW_LABEL) {
+        let _ = win.minimize();
+    }
+}
+
+#[tauri::command]
+fn window_toggle_maximize(app: AppHandle) {
+    if let Some(win) = app.get_webview_window(tray::MAIN_WINDOW_LABEL) {
+        if win.is_maximized().unwrap_or(false) {
+            let _ = win.unmaximize();
+        } else {
+            let _ = win.maximize();
+        }
+    }
+}
+
+#[tauri::command]
+fn window_close(app: AppHandle, state: State<'_, AppState>) {
+    if state.close_to_tray.load(Ordering::SeqCst) && !state.quitting.load(Ordering::SeqCst) {
+        state.audio.set_visualizer_active(false);
+        if let Some(win) = app.get_webview_window(tray::MAIN_WINDOW_LABEL) {
+            let _ = win.destroy();
+        }
+    } else {
+        state.quitting.store(true, Ordering::SeqCst);
+        app.exit(0);
+    }
+}
+
+#[tauri::command]
 async fn hud_toggle(app: AppHandle) {
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -1432,6 +1463,17 @@ pub fn run() {
 
             // Show initial window
             tray::show_or_recreate_main_window(&handle);
+
+            // Auto-check for updates in background if enabled
+            let upd_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                let st = upd_handle.state::<AppState>();
+                if st.updater.get().auto {
+                    st.updater.check(&upd_handle, &st.http, false).await;
+                }
+            });
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1547,6 +1589,9 @@ pub fn run() {
             hud_ready,
             hud_get_hotkey,
             hud_set_hotkey,
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -30,6 +30,7 @@ import {
 import { connectMini, useMiniLine, useMiniLook, useMiniVisible } from './store/mini'
 import { connectOffline } from './store/offline'
 import { useSettings } from './store/settings'
+import { isTauri, rustWindow } from './lib/tauri-bridge'
 import { useUiMode } from './store/uiMode'
 import { closeToTrayOn } from '../../shared/settings'
 import { connectSync, describeNowPlaying, setSyncEnabled, useSync } from './store/sync'
@@ -284,6 +285,13 @@ export default function App(): JSX.Element {
   const route = useRoute()
   const track = usePlayer(currentTrack)
   const uiMode = useUiMode()
+  const [windowAction, setWindowAction] = useState<'idle' | 'closing' | 'minimizing'>('idle')
+
+  useEffect(() => {
+    const onFocus = (): void => setWindowAction('idle')
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
   const collapsed = useSettings((s) => s.sidebarCollapsed)
   const visualizer = useSettings((s) => s.visualizer)
   const motionLevel = useSettings((s) => s.motion)
@@ -451,8 +459,64 @@ export default function App(): JSX.Element {
         transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }}
       >
         <Ambient />
-        <div className="titlebar">
+        <div className="titlebar" data-tauri-drag-region>
           <BackButton />
+          {isTauri && (
+            <div className="win-controls">
+              <button
+                className="win-btn"
+                onClick={() => setWindowAction('minimizing')}
+                aria-label="Свернуть"
+                title="Свернуть"
+              >
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                >
+                  <path d="M2 6h8" />
+                </svg>
+              </button>
+              <button
+                className="win-btn"
+                onClick={() => void rustWindow.toggleMaximize()}
+                aria-label="Развернуть"
+                title="Развернуть"
+              >
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                >
+                  <rect x="2" y="2" width="8" height="8" rx="1.5" />
+                </svg>
+              </button>
+              <button
+                className="win-btn close"
+                onClick={() => setWindowAction('closing')}
+                aria-label="Закрыть"
+                title="Закрыть"
+              >
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                >
+                  <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
 
         <Sidebar account={account} onLogout={() => void logout()} />
@@ -502,10 +566,27 @@ export default function App(): JSX.Element {
 
   return (
     <MotionConfig reducedMotion={motionLevel === 'full' ? 'user' : 'always'}>
-      <AnimatePresence mode="wait">{screen}</AnimatePresence>
-      <PlaylistPicker />
-      <ShareDialog />
-      <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+      <motion.div
+        className="window-shell"
+        initial={{ opacity: 0, scale: 0.95, y: 12, filter: 'blur(8px)' }}
+        animate={
+          windowAction === 'closing'
+            ? { opacity: 0, scale: 0.91, y: 20, filter: 'blur(12px)' }
+            : windowAction === 'minimizing'
+              ? { opacity: 0, scale: 0.88, y: 36, filter: 'blur(6px)' }
+              : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
+        }
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        onAnimationComplete={() => {
+          if (windowAction === 'closing') void rustWindow.close()
+          else if (windowAction === 'minimizing') void rustWindow.minimize()
+        }}
+      >
+        <AnimatePresence mode="wait">{screen}</AnimatePresence>
+        <PlaylistPicker />
+        <ShareDialog />
+        <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+      </motion.div>
     </MotionConfig>
   )
 }
