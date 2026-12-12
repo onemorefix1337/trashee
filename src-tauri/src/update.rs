@@ -396,7 +396,72 @@ impl UpdateManager {
             st.file = Some(path_str.clone());
         }
         self.emit(app);
-        let _ = open::that(&path_str);
+        apply_silent_update(app, &path_str);
+    }
+}
+
+fn apply_silent_update(app: &AppHandle, path_str: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        if std::process::Command::new(path_str).arg("/S").spawn().is_ok() {
+            app.exit(0);
+            return;
+        }
+        let _ = open::that(path_str);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let dmg = path_str.to_string();
+        let app_handle = app.clone();
+        std::thread::spawn(move || {
+            let mount_dir = std::env::temp_dir().join("trashee_update_mnt");
+            let _ = fs::create_dir_all(&mount_dir);
+            let mounted = std::process::Command::new("hdiutil")
+                .args(["attach", &dmg, "-nobrowse", "-quiet", "-mountpoint"])
+                .arg(&mount_dir)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if mounted {
+                let src_app = mount_dir.join("trashee.app");
+                let dst_app = std::path::PathBuf::from("/Applications/trashee.app");
+                if src_app.exists() {
+                    let _ = fs::remove_dir_all(&dst_app);
+                    let copied = std::process::Command::new("ditto")
+                        .arg(&src_app)
+                        .arg(&dst_app)
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false);
+                    if copied {
+                        let _ = std::process::Command::new("xattr")
+                            .args(["-cr", "/Applications/trashee.app"])
+                            .status();
+                        let _ = std::process::Command::new("hdiutil")
+                            .args(["detach", "-quiet"])
+                            .arg(&mount_dir)
+                            .status();
+                        let _ = std::process::Command::new("open")
+                            .args(["-n", "/Applications/trashee.app"])
+                            .spawn();
+                        app_handle.exit(0);
+                        return;
+                    }
+                }
+                let _ = std::process::Command::new("hdiutil")
+                    .args(["detach", "-quiet"])
+                    .arg(&mount_dir)
+                    .status();
+            }
+            let _ = open::that(&dmg);
+        });
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = app;
+        let _ = open::that(path_str);
     }
 }
 
