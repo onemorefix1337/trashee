@@ -1014,9 +1014,13 @@ fn app_info() -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
         commit: "tauri-rust".to_string(),
-        built_at: "native".to_string(),
+        built_at: String::new(),
+        electron: "Tauri 2".to_string(),
+        chrome: "WebView".to_string(),
+        node: "Rust".to_string(),
         platform: get_platform().to_string(),
         arch: std::env::consts::ARCH.to_string(),
+        packaged: !cfg!(debug_assertions),
     }
 }
 

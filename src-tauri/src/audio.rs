@@ -749,41 +749,67 @@ impl NativeAudioEngine {
         quality: Quality,
     ) -> Result<PathBuf, String> {
         let client = client.ok_or_else(|| "Не выполнен вход".to_string())?;
-        let info = match client.file_info(track_id, quality, "raw").await {
-            Ok(i) => i,
-            Err(_) => client
-                .file_info(track_id, quality, "encraw")
-                .await
-                .map_err(|e| e.message)?,
-        };
-        let ext = codec_to_ext(&info.codec);
-        let dir = cache_dir("stream");
-        let target = dir.join(format!("{track_id}-{}.{ext}", quality.as_str()));
-        let tmp = dir.join(format!("{track_id}-{}.{ext}.part", quality.as_str()));
-
-        let res = client
-            .http
-            .get(&info.url)
-            .send()
-            .await
-            .map_err(|e| format!("Ошибка загрузки трека: {e}"))?;
-        if !res.status().is_success() {
-            return Err(format!("Сервер трека вернул {}", res.status()));
+        let mut infos = Vec::new();
+        if let Ok(raw) = client.file_info(track_id, quality, "raw").await {
+            infos.push(raw);
         }
-        let mut bytes = res
-            .bytes()
-            .await
-            .map_err(|e| format!("Ошибка чтения потока: {e}"))?
-            .to_vec();
-        if info.transport == "encraw" {
-            if let Some(ref key) = info.key {
-                decrypt_encraw(key, &mut bytes)?;
+        if infos.is_empty() {
+            match client.file_info(track_id, quality, "encraw").await {
+                Ok(enc) => infos.push(enc),
+                Err(e) => return Err(e.message),
+            }
+        } else if let Ok(enc) = client.file_info(track_id, quality, "encraw").await {
+            infos.push(enc);
+        }
+
+        let dir = cache_dir("stream");
+        let proxy_http = crate::yandex::build_system_proxy_http_client();
+        let clients = [&client.http, &proxy_http];
+        let mut last_err = "Ошибка загрузки трека".to_string();
+
+        for http in clients {
+            for info in &infos {
+                let urls = if info.urls.is_empty() {
+                    std::slice::from_ref(&info.url)
+                } else {
+                    info.urls.as_slice()
+                };
+                for url in urls {
+                    let res = match http.get(url).send().await {
+                        Ok(r) => r,
+                        Err(e) => {
+                            last_err = format!("Ошибка загрузки трека: {e}");
+                            continue;
+                        }
+                    };
+                    if !res.status().is_success() {
+                        last_err = format!("Сервер трека вернул {}", res.status());
+                        continue;
+                    }
+                    let mut bytes = match res.bytes().await {
+                        Ok(b) => b.to_vec(),
+                        Err(e) => {
+                            last_err = format!("Ошибка чтения потока: {e}");
+                            continue;
+                        }
+                    };
+                    if info.transport == "encraw" {
+                        if let Some(ref key) = info.key {
+                            decrypt_encraw(key, &mut bytes)?;
+                        }
+                    }
+                    let ext = codec_to_ext(&info.codec);
+                    let target = dir.join(format!("{track_id}-{}.{ext}", quality.as_str()));
+                    let tmp = dir.join(format!("{track_id}-{}.{ext}.part", quality.as_str()));
+                    fs::write(&tmp, &bytes).map_err(|e| format!("Ошибка записи кэша: {e}"))?;
+                    fs::rename(&tmp, &target).map_err(|e| format!("Ошибка сохранения кэша: {e}"))?;
+                    tokio::task::spawn_blocking(|| evict_stream_cache(STREAM_CACHE_LIMIT));
+                    return Ok(target);
+                }
             }
         }
-        fs::write(&tmp, &bytes).map_err(|e| format!("Ошибка записи кэша: {e}"))?;
-        fs::rename(&tmp, &target).map_err(|e| format!("Ошибка сохранения кэша: {e}"))?;
-        tokio::task::spawn_blocking(|| evict_stream_cache(STREAM_CACHE_LIMIT));
-        Ok(target)
+
+        Err(last_err)
     }
 
     async fn download_fallback_track(
@@ -807,21 +833,23 @@ impl NativeAudioEngine {
         let target = dir.join(format!("{track_id}.{ext}"));
         let tmp = dir.join(format!("{track_id}.tmp"));
 
-        let http = crate::yandex::build_yandex_http_client();
-        let mut req = http.get(&stream.url).header(
-            "User-Agent",
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        );
-        if stream.url.contains("hitmotop") {
-            req = req.header("Referer", "https://rus.hitmotop.com/");
+        const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+        let direct = crate::yandex::build_yandex_http_client();
+        let proxied = crate::yandex::build_system_proxy_http_client();
+        let mut last_res = None;
+        for client in [&direct, &proxied] {
+            let mut req = client.get(&stream.url).header("User-Agent", UA);
+            if stream.url.contains("hitmotop") {
+                req = req.header("Referer", "https://rus.hitmotop.com/");
+            }
+            if let Ok(r) = req.send().await {
+                if r.status().is_success() {
+                    last_res = Some(r);
+                    break;
+                }
+            }
         }
-        let res = req
-            .send()
-            .await
-            .map_err(|e| format!("Fallback fetch failed: {e}"))?;
-        if !res.status().is_success() {
-            return Err(format!("Fallback HTTP {}", res.status()));
-        }
+        let res = last_res.ok_or_else(|| "Fallback fetch failed".to_string())?;
         let bytes = res
             .bytes()
             .await

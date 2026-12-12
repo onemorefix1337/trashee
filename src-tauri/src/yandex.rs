@@ -49,7 +49,16 @@ impl ApiError {
 pub fn build_yandex_http_client() -> Client {
     Client::builder()
         .no_proxy()
-        .timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(90))
+        .build()
+        .unwrap_or_else(|_| Client::new())
+}
+
+pub fn build_system_proxy_http_client() -> Client {
+    Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(90))
         .build()
         .unwrap_or_else(|_| Client::new())
 }
@@ -572,10 +581,23 @@ impl YandexMusicClient {
             .get("url")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
+            .or_else(|| {
+                info.get("urls")
+                    .and_then(|v| v.as_array())
+                    .and_then(|arr| arr.iter().filter_map(|v| v.as_str()).find(|s| !s.is_empty()))
+            })
             .ok_or_else(|| ApiError {
                 message: "Нет ссылки на файл трека".to_string(),
                 status: None,
             })?;
+        let mut urls = vec![url.to_string()];
+        if let Some(arr) = info.get("urls").and_then(|v| v.as_array()) {
+            for candidate in arr.iter().filter_map(|v| v.as_str()) {
+                if !candidate.is_empty() && !urls.iter().any(|u| u == candidate) {
+                    urls.push(candidate.to_string());
+                }
+            }
+        }
         Ok(FileInfo {
             track_id: info
                 .get("trackId")
@@ -598,6 +620,7 @@ impl YandexMusicClient {
                 .unwrap_or(transport)
                 .to_string(),
             url: url.to_string(),
+            urls,
             key: info
                 .get("key")
                 .and_then(|v| v.as_str())

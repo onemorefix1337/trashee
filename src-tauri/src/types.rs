@@ -73,6 +73,8 @@ pub struct FileInfo {
     pub bitrate: u32,
     pub transport: String,
     pub url: String,
+    #[serde(default)]
+    pub urls: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 }
@@ -303,8 +305,12 @@ pub struct AppInfo {
     pub version: String,
     pub commit: String,
     pub built_at: String,
+    pub electron: String,
+    pub chrome: String,
+    pub node: String,
     pub platform: String,
     pub arch: String,
+    pub packaged: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

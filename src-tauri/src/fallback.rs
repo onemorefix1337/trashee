@@ -185,17 +185,24 @@ impl FallbackManager {
         let raw_q = format!("{artist} {title}");
         let q = urlencoding::encode(&raw_q);
         let search_url = format!("https://rus.hitmotop.com/search?q={q}");
-        let res = self
+        const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+        let res = match self
             .http
             .get(&search_url)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            )
+            .header("User-Agent", UA)
             .timeout(std::time::Duration::from_secs(6))
             .send()
             .await
-            .ok()?;
+        {
+            Ok(r) if r.status().is_success() => r,
+            _ => crate::yandex::build_system_proxy_http_client()
+                .get(&search_url)
+                .header("User-Agent", UA)
+                .timeout(std::time::Duration::from_secs(6))
+                .send()
+                .await
+                .ok()?,
+        };
         if !res.status().is_success() {
             return None;
         }
@@ -251,7 +258,14 @@ fn matches_track(cand_artist: &str, cand_title: &str, target_artist: &str, targe
     let t_a = clean_str(target_artist);
     let t_t = clean_str(target_title);
     let title_match = !c_t.is_empty() && !t_t.is_empty() && (c_t.contains(&t_t) || t_t.contains(&c_t));
-    let artist_match = c_a.is_empty() || (!t_a.is_empty() && (c_a.contains(&t_a) || t_a.contains(&c_a)));
+    let artist_match = c_a.is_empty()
+        || t_a.is_empty()
+        || c_a.contains(&t_a)
+        || t_a.contains(&c_a)
+        || target_artist
+            .split([',', '&'])
+            .map(clean_str)
+            .any(|part| !part.is_empty() && c_a.contains(&part));
     title_match && artist_match
 }
 

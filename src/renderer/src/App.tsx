@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react'
+import { Component, useEffect, useState, type JSX, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import type { Account, Restore } from '../../shared/types'
 import { artistNames, coverUrl, dominantColor, publicCoverUrl, type Rgb } from './lib/cover'
@@ -239,6 +239,43 @@ function Page({
   }
 }
 
+class PageErrorBoundary extends Component<
+  { routeKeyStr: string; children: ReactNode },
+  { error: Error | null; errKey: string }
+> {
+  state = { error: null as Error | null, errKey: '' }
+
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error }
+  }
+
+  componentDidUpdate(prevProps: { routeKeyStr: string }): void {
+    if (prevProps.routeKeyStr !== this.props.routeKeyStr && this.state.error) {
+      this.setState({ error: null, errKey: '' })
+    }
+  }
+
+  render(): ReactNode {
+    if (this.state.error) {
+      return (
+        <div className="empty-player">
+          <p className="muted">Ошибка интерфейса: {this.state.error.message}</p>
+          <button
+            className="chip"
+            onClick={() => {
+              this.setState({ error: null })
+              back()
+            }}
+          >
+            Назад
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default function App(): JSX.Element {
   // undefined: still restoring the saved session
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
@@ -445,7 +482,9 @@ export default function App(): JSX.Element {
               exit={{ opacity: 0, y: -14, filter: 'blur(6px)' }}
               transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
             >
-              <Page route={route} account={account} onLogout={() => void logout()} />
+              <PageErrorBoundary routeKeyStr={routeKey(route)}>
+                <Page route={route} account={account} onLogout={() => void logout()} />
+              </PageErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </main>

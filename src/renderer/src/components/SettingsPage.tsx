@@ -67,10 +67,13 @@ const shortcuts = (): [string, string][] => [
 
 const PLATFORMS: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }
 
-const formatDate = (iso: string): string =>
-  iso
-    ? new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
-    : '—'
+const formatDate = (iso: string): string => {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+}
 
 function updateHint(update: ReturnType<typeof useUpdate>): string {
   const version = update.info?.version
@@ -298,11 +301,9 @@ function AboutSection({ index }: { index: number }): JSX.Element {
           {info ? `${PLATFORMS[info.platform] ?? info.platform} · ${info.arch}` : '…'}
         </span>
       </Row>
-      <Row title="Движок" hint="Electron — то, на чём работает окно приложения.">
+      <Row title="Движок" hint="Нативный бэкенд на Rust и системный WebView.">
         <span className="setting-value">
-          {info
-            ? `Electron ${info.electron} · Chromium ${info.chrome.split('.')[0]} · Node ${info.node}`
-            : '…'}
+          {info ? `${info.electron || 'Tauri 2'} · ${info.node || 'Rust'}` : '…'}
         </span>
       </Row>
       <Row title="Обновления" hint={updateHint(update)}>
