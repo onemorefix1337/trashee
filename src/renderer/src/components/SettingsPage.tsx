@@ -169,117 +169,6 @@ function CacheSection({ index }: { index: number }): JSX.Element {
   )
 }
 
-function ZapretSection({ index }: { index: number }): JSX.Element {
-  const [status, setStatus] = useState<{
-    enabled: boolean
-    mode: 'local' | 'system'
-    running: boolean
-    port: number
-    error?: string
-  }>({
-    enabled: false,
-    mode: 'local',
-    running: false,
-    port: 23819
-  })
-  const [loading, setLoading] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
-
-  const reload = (): void => {
-    void window.api.zapretStatus().then(setStatus)
-  }
-
-  useEffect(() => {
-    reload()
-  }, [])
-
-  const handleToggle = async (enabled: boolean): Promise<void> => {
-    setLoading(true)
-    setActionError(null)
-    try {
-      if (enabled) {
-        const res = await window.api.zapretStart(status.mode)
-        if (!res.success) {
-          setActionError(res.error || 'Не удалось запустить Zapret')
-        }
-      } else {
-        const res = await window.api.zapretStop()
-        if (!res.success) {
-          setActionError(res.error || 'Не удалось остановить Zapret')
-        }
-      }
-    } finally {
-      reload()
-      setLoading(false)
-    }
-  }
-
-  const handleModeChange = async (mode: 'local' | 'system'): Promise<void> => {
-    setLoading(true)
-    setActionError(null)
-    try {
-      await window.api.zapretSetMode(mode)
-    } finally {
-      reload()
-      setLoading(false)
-    }
-  }
-
-  return (
-    <Section title="Обход цензуры и блокировок (Zapret)" index={index}>
-      <Row
-        title="Встроенный Zapret (DPI-обход)"
-        hint="Встраивает утилиту десинхронизации TCP/TLS пакетов (tpws) под капот trashee для прямого обхода блокировок РКН и быстрой загрузки оригиналов треков без купюр."
-      >
-        <div className="setting-buttons">
-          <span className="setting-value">
-            {status.running
-              ? status.mode === 'system'
-                ? 'Активен (системный)'
-                : `Активен (порт ${status.port})`
-              : 'Выключен'}
-          </span>
-          <Switch
-            label="Встроенный Zapret"
-            checked={status.enabled}
-            onChange={(checked) => {
-              if (loading) return
-              void handleToggle(checked)
-            }}
-          />
-        </div>
-      </Row>
-
-      <Row
-        title="Режим работы"
-        hint={
-          status.mode === 'system'
-            ? 'Системный режим запрашивает права администратора (sudo) через Touch ID / пароль macOS и настраивает сетевой прокси для всей системы.'
-            : 'Локальный режим работает полностью внутри плеера на локальном порту без необходимости ввода пароля администратора (sudo).'
-        }
-      >
-        <Segmented
-          label="Режим работы"
-          options={[
-            { value: 'local', label: 'В плеере (без sudo)' },
-            { value: 'system', label: 'Системный (sudo)' }
-          ]}
-          value={status.mode}
-          onChange={(val) => void handleModeChange(val as 'local' | 'system')}
-        />
-      </Row>
-
-      {actionError && (
-        <Row title="Ошибка" hint={actionError}>
-          <span className="setting-value" style={{ color: '#ff5555' }}>
-            Ошибка выполнения
-          </span>
-        </Row>
-      )}
-    </Section>
-  )
-}
-
 function AboutSection({ index }: { index: number }): JSX.Element {
   const info = useAppInfo()
   const update = useUpdate()
@@ -859,9 +748,7 @@ export default function SettingsPage({
 
       <CacheSection index={6} />
 
-      <ZapretSection index={7} />
-
-      <Section title="Горячие клавиши" index={8}>
+      <Section title="Горячие клавиши" index={7}>
         {shortcuts().map(([keys, action]) => (
           <div key={keys} className="setting-row shortcut">
             <kbd>{keys}</kbd>
@@ -870,7 +757,7 @@ export default function SettingsPage({
         ))}
       </Section>
 
-      <Section title="Аккаунт" index={9}>
+      <Section title="Аккаунт" index={8}>
         <Row title={account.login} hint={account.hasPlus ? 'Яндекс Плюс' : 'Без подписки'}>
           <motion.button
             className="chip danger"
@@ -883,7 +770,7 @@ export default function SettingsPage({
         </Row>
       </Section>
 
-      <AboutSection index={10} />
+      <AboutSection index={9} />
 
       <p className="muted small about">
         trashee — неофициальный клиент Яндекс Музыки. Он использует закрытое API сервиса, которое
