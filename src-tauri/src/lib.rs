@@ -1189,14 +1189,24 @@ fn window_minimize(app: AppHandle) {
 }
 
 #[tauri::command]
-fn window_toggle_maximize(app: AppHandle) {
+fn window_toggle_maximize(app: AppHandle) -> bool {
     if let Some(win) = app.get_webview_window(tray::MAIN_WINDOW_LABEL) {
         if win.is_maximized().unwrap_or(false) {
             let _ = win.unmaximize();
+            return false;
         } else {
             let _ = win.maximize();
+            return true;
         }
     }
+    false
+}
+
+#[tauri::command]
+fn window_is_maximized(app: AppHandle) -> bool {
+    app.get_webview_window(tray::MAIN_WINDOW_LABEL)
+        .and_then(|win| win.is_maximized().ok())
+        .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -1591,6 +1601,7 @@ pub fn run() {
             hud_set_hotkey,
             window_minimize,
             window_toggle_maximize,
+            window_is_maximized,
             window_close,
         ])
         .build(tauri::generate_context!())

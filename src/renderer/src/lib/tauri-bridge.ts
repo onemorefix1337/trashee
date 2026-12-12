@@ -88,7 +88,8 @@ export const rustHud = {
 
 export const rustWindow = {
   minimize: (): Promise<void> => invoke('window_minimize'),
-  toggleMaximize: (): Promise<void> => invoke('window_toggle_maximize'),
+  toggleMaximize: (): Promise<boolean> => invoke('window_toggle_maximize'),
+  isMaximized: (): Promise<boolean> => invoke('window_is_maximized'),
   close: (): Promise<void> => invoke('window_close')
 }
 

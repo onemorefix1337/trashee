@@ -59,45 +59,134 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.window-frame {
+  width: 100%;
+  height: 100%;
+  will-change: transform, opacity, filter;
+}
+
 .window-shell {
   width: 100%;
   height: 100%;
   background: var(--bg);
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.085);
   overflow: hidden;
   position: relative;
+  will-change: transform, opacity, filter;
+}
+
+.window-shell.maximized {
+  border-radius: 0;
+  border-color: transparent;
 }
 
 .win-controls {
   margin-left: auto;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.038);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.065),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(16px);
   -webkit-app-region: no-drag;
 }
 
+.win-controls.floating {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 40;
+  margin-left: 0;
+}
+
+.win-sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
 .win-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 24px;
   border-radius: 999px;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: rgba(244, 244, 248, 0.62);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background 0.14s, color 0.14s, transform 0.12s;
+  transition:
+    background 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.win-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text);
+.win-btn svg {
+  width: 14px;
+  height: 14px;
+  overflow: visible;
+}
+
+.win-btn:active {
+  transform: scale(0.9);
+}
+
+.win-btn .win-glyph-drop,
+.win-btn .win-glyph-header,
+.win-btn .win-glyph-backpane,
+.win-btn .win-glyph-close {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.win-btn.min:hover {
+  background: rgba(148, 197, 255, 0.14);
+  color: #f4f4f8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.win-btn.min:hover .win-glyph-drop {
+  transform: translateY(1.4px);
+}
+
+.win-btn.max:hover {
+  background: rgb(var(--accent) / 0.2);
+  color: #f4f4f8;
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--accent) / 0.32),
+    0 0 12px rgb(var(--accent) / 0.2);
+}
+
+.win-btn.max:hover .win-glyph-header {
+  transform: scaleX(1.18);
+  opacity: 0.9;
+}
+
+.win-btn.max:hover .win-glyph-backpane {
+  transform: translate(0.6px, -0.6px);
 }
 
 .win-btn.close:hover {
-  background: rgba(239, 68, 68, 0.85);
+  background: linear-gradient(135deg, rgba(251, 113, 133, 0.38), rgba(225, 29, 72, 0.85));
   color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 0 14px rgba(244, 63, 94, 0.38);
+}
+
+.win-btn.close:hover .win-glyph-close {
+  transform: rotate(90deg);
 }
 
 button {
@@ -374,10 +463,10 @@ input:focus-visible {
 .titlebar {
   grid-area: titlebar;
   position: relative;
-  z-index: 2;
+  z-index: 5;
   display: flex;
   align-items: center;
-  padding-left: 20px;
+  padding: 0 14px 0 18px;
   -webkit-app-region: drag;
 }
 
@@ -2033,18 +2122,21 @@ html[data-hidden='true'] *::after {
 .back-btn {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
   color: var(--muted);
-  background: rgb(20 20 22 / 0.8);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(12px);
+  background: rgba(255, 255, 255, 0.038);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px);
   -webkit-app-region: no-drag;
-  transition: color 0.15s;
+  transition: color 0.16s, background 0.16s, border-color 0.16s;
 }
 .back-btn:hover {
   color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .toast-host {

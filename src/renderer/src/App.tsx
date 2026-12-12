@@ -1,5 +1,5 @@
-import { Component, useEffect, useState, type JSX, type ReactNode } from 'react'
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { Component, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { AnimatePresence, MotionConfig, motion, useAnimationControls } from 'motion/react'
 import type { Account, Restore } from '../../shared/types'
 import { artistNames, coverUrl, dominantColor, publicCoverUrl, type Rgb } from './lib/cover'
 import { loadPins, resetLibrary } from './store/library'
@@ -51,15 +51,27 @@ import Sidebar from './components/Sidebar'
 import SpatialHud from './components/SpatialHud'
 import ToastHost from './components/ToastHost'
 import PlaylistPicker from './components/PlaylistPicker'
-import ParticleDissolve from './components/ParticleDissolve'
+import ParticleDissolve, { type WindowTransitionMode } from './components/ParticleDissolve'
 import ShareDialog from './components/ShareDialog'
 import UpdateDialog from './components/UpdateDialog'
 import Visualizer from './components/Visualizer'
+import WindowControls from './components/WindowControls'
 
 const SEEK_STEP = 5
 const SYNC_REFRESH_MS = 15_000
 const NEUTRAL: Rgb = [255, 255, 255]
 const SIDEBAR_WIDTH = { open: '264px', collapsed: '68px' }
+
+function resetShellStyles(shell: HTMLElement | null): void {
+  if (!shell) return
+  shell.style.transform = ''
+  shell.style.transformOrigin = ''
+  shell.style.opacity = ''
+  shell.style.filter = ''
+  shell.style.borderRadius = ''
+  shell.style.maskImage = ''
+  shell.style.webkitMaskImage = ''
+}
 
 /** Tints the interface with the dominant color of the current cover; CSS animates the change. */
 function useAccent(): void {
@@ -286,13 +298,79 @@ export default function App(): JSX.Element {
   const route = useRoute()
   const track = usePlayer(currentTrack)
   const uiMode = useUiMode()
-  const [windowAction, setWindowAction] = useState<'idle' | 'closing' | 'minimizing'>('idle')
+  const [windowAction, setWindowAction] = useState<'idle' | WindowTransitionMode>('idle')
+  const [maximized, setMaximized] = useState(false)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const frameControls = useAnimationControls()
+  const actionStartRef = useRef(0)
+  const minimizeDoneRef = useRef(false)
+  const windowActionRef = useRef<'idle' | WindowTransitionMode>('idle')
 
   useEffect(() => {
-    const onFocus = (): void => setWindowAction('idle')
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    windowActionRef.current = windowAction
+  }, [windowAction])
+
+  useEffect(() => {
+    void frameControls.start({
+      opacity: 1,
+      scale: 1,
+      y: 0,
+      filter: 'blur(0px)',
+      transition: { duration: 0.42, ease: [0.16, 1, 0.3, 1] }
+    })
+  }, [frameControls])
+
+  useEffect(() => {
+    if (!isTauri) return
+    const syncMax = (): void => {
+      void rustWindow
+        .isMaximized()
+        .then(setMaximized)
+        .catch(() => {})
+    }
+    syncMax()
+    window.addEventListener('resize', syncMax)
+    return () => window.removeEventListener('resize', syncMax)
   }, [])
+
+  useEffect(() => {
+    const restore = (): void => {
+      if (windowActionRef.current !== 'minimizing') return
+      if (!minimizeDoneRef.current && performance.now() - actionStartRef.current < 200) return
+      if (document.hidden) return
+      minimizeDoneRef.current = false
+      resetShellStyles(shellRef.current)
+      setWindowAction('idle')
+      frameControls.set({ opacity: 0, scale: 0.94, y: 24, filter: 'blur(8px)' })
+      void frameControls.start({
+        opacity: 1,
+        scale: 1,
+        y: 0,
+        filter: 'blur(0px)',
+        transition: { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
+      })
+    }
+    window.addEventListener('focus', restore)
+    document.addEventListener('visibilitychange', restore)
+    return () => {
+      window.removeEventListener('focus', restore)
+      document.removeEventListener('visibilitychange', restore)
+    }
+  }, [frameControls])
+
+  const startWindowAction = (nextAction: WindowTransitionMode): void => {
+    if (windowActionRef.current !== 'idle') return
+    actionStartRef.current = performance.now()
+    minimizeDoneRef.current = false
+    setWindowAction(nextAction)
+  }
+
+  const handleToggleMaximize = (): void => {
+    void rustWindow
+      .toggleMaximize()
+      .then(setMaximized)
+      .catch(() => {})
+  }
   const collapsed = useSettings((s) => s.sidebarCollapsed)
   const visualizer = useSettings((s) => s.visualizer)
   const motionLevel = useSettings((s) => s.motion)
@@ -463,60 +541,13 @@ export default function App(): JSX.Element {
         <div className="titlebar" data-tauri-drag-region>
           <BackButton />
           {isTauri && (
-            <div className="win-controls">
-              <button
-                className="win-btn"
-                onClick={() => setWindowAction('minimizing')}
-                aria-label="Свернуть"
-                title="Свернуть"
-              >
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                >
-                  <path d="M2 6h8" />
-                </svg>
-              </button>
-              <button
-                className="win-btn"
-                onClick={() => void rustWindow.toggleMaximize()}
-                aria-label="Развернуть"
-                title="Развернуть"
-              >
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                >
-                  <rect x="2" y="2" width="8" height="8" rx="1.5" />
-                </svg>
-              </button>
-              <button
-                className="win-btn close"
-                onClick={() => setWindowAction('closing')}
-                aria-label="Закрыть"
-                title="Закрыть"
-              >
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                >
-                  <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
-                </svg>
-              </button>
-            </div>
+            <WindowControls
+              maximized={maximized}
+              disabled={windowAction !== 'idle'}
+              onMinimize={() => startWindowAction('minimizing')}
+              onToggleMaximize={handleToggleMaximize}
+              onClose={() => startWindowAction('closing')}
+            />
           )}
         </div>
 
@@ -565,29 +596,44 @@ export default function App(): JSX.Element {
     )
   }
 
+  const showFloatingControls = isTauri && uiMode !== 'hud' && (!account || offline)
+
   return (
     <MotionConfig reducedMotion={motionLevel === 'full' ? 'user' : 'always'}>
       <motion.div
-        className="window-shell"
-        initial={{ opacity: 0, scale: 0.95, y: 12, filter: 'blur(8px)' }}
-        animate={
-          windowAction !== 'idle'
-            ? { opacity: 0, scale: 0.95, filter: 'blur(10px)' }
-            : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
-        }
-        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="window-frame"
+        initial={{ opacity: 0, scale: 0.95, y: 14, filter: 'blur(8px)' }}
+        animate={frameControls}
       >
-        <AnimatePresence mode="wait">{screen}</AnimatePresence>
-        <PlaylistPicker />
-        <ShareDialog />
-        <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+        <div ref={shellRef} className={`window-shell${maximized ? ' maximized' : ''}`}>
+          {showFloatingControls && (
+            <WindowControls
+              floating
+              maximized={maximized}
+              disabled={windowAction !== 'idle'}
+              onMinimize={() => startWindowAction('minimizing')}
+              onToggleMaximize={handleToggleMaximize}
+              onClose={() => startWindowAction('closing')}
+            />
+          )}
+          <AnimatePresence mode="wait">{screen}</AnimatePresence>
+          <PlaylistPicker />
+          <ShareDialog />
+          <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+        </div>
       </motion.div>
       {windowAction !== 'idle' && (
         <ParticleDissolve
           mode={windowAction}
+          shellRef={shellRef}
+          reduced={motionLevel !== 'full'}
           onDone={() => {
-            if (windowAction === 'closing') void rustWindow.close()
-            else if (windowAction === 'minimizing') void rustWindow.minimize()
+            if (windowAction === 'closing') {
+              void rustWindow.close()
+            } else if (windowAction === 'minimizing') {
+              minimizeDoneRef.current = true
+              void rustWindow.minimize()
+            }
           }}
         />
       )}
