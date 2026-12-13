@@ -1,6 +1,8 @@
 package app.trashee.ui
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,12 +36,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -146,14 +155,30 @@ private fun SyncedLyrics(lyrics: Lyrics, engine: app.trashee.player.PlayerEngine
 
     LaunchedEffect(active) {
         if (active < 0 || System.currentTimeMillis() < pausedUntil) return@LaunchedEffect
-        val viewport = listState.layoutInfo.viewportSize.height
-        listState.animateScrollToItem(active, scrollOffset = -(viewport / 2 - 36))
+        val info = listState.layoutInfo
+        val viewport = info.viewportSize.height
+        val targetItem = info.visibleItemsInfo.firstOrNull { it.index == active }
+        val itemHeight = targetItem?.size ?: 96
+        listState.animateScrollToItem(active, scrollOffset = -(viewport / 2 - itemHeight / 2))
     }
 
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.14f to Color.Black,
+                        0.84f to Color.Black,
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
             .pointerInput(Unit) {
                 // Touching the list means the reader is in charge for a moment.
                 awaitEachGesture {
@@ -162,33 +187,46 @@ private fun SyncedLyrics(lyrics: Lyrics, engine: app.trashee.player.PlayerEngine
                 }
             },
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(lines) { index, line ->
+            val isCur = index == active
             val distance = if (active < 0) 3 else kotlin.math.abs(index - active)
-            val alpha by animateFloatAsState(
-                when {
-                    active < 0 -> 0.45f
-                    distance == 0 -> 1f
-                    distance == 1 -> 0.6f
-                    distance == 2 -> 0.42f
-                    else -> 0.3f
-                },
-                tween(350), label = "lineAlpha",
+            val targetAlpha = when {
+                active < 0 -> 0.45f
+                isCur -> 1f
+                index == active + 1 -> 0.68f
+                distance == 1 -> 0.46f
+                distance == 2 -> 0.34f
+                else -> 0.22f
+            }
+            val alpha by animateFloatAsState(targetAlpha, tween(420), label = "lineAlpha")
+            val scale by animateFloatAsState(
+                if (isCur) 1.055f else 1f,
+                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                label = "lineScale",
             )
-            val scale by animateFloatAsState(if (index == active) 1.04f else 1f, tween(350), label = "lineScale")
+            val slideX by animateFloatAsState(
+                if (isCur) 1f else 0f,
+                spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                label = "lineSlide",
+            )
             Text(
                 line.text.ifEmpty { "♪" },
-                color = if (index == active) accent else Palette.Text,
-                fontSize = 24.sp,
-                lineHeight = 32.sp,
-                fontWeight = FontWeight.Bold,
+                style = TextStyle(
+                    color = if (isCur) Color.White else Palette.Text,
+                    fontSize = 24.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    shadow = if (isCur) Shadow(accent.copy(alpha = 0.65f), blurRadius = 26f) else Shadow.None,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
                         this.alpha = alpha
                         scaleX = scale
                         scaleY = scale
+                        translationX = slideX * 6.dp.toPx()
                         transformOrigin = TransformOrigin(0f, 0.5f)
                     }
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {

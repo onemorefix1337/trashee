@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -47,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -107,6 +109,16 @@ fun IconAction(
     ) { Ic(id, tint = tint, size = iconSize) }
 }
 
+/** Translucent frosted dark glass with a delicate optical top-to-bottom specular bevel rim. */
+fun Modifier.crystalGlass(
+    shape: Shape,
+    surface: Color = Palette.Glass,
+    rim: Brush = Brush.verticalGradient(listOf(Palette.GlassRimBright, Palette.GlassRim.copy(alpha = 0.04f))),
+): Modifier = this
+    .clip(shape)
+    .background(surface)
+    .border(1.dp, rim, shape)
+
 @Composable
 fun Cover(
     coverUri: String?,
@@ -117,7 +129,12 @@ fun Cover(
 ) {
     val context = LocalContext.current
     val shape = if (round) CircleShape else RoundedCornerShape(radius)
-    Box(modifier.clip(shape).background(Palette.SurfaceHover)) {
+    Box(
+        modifier
+            .clip(shape)
+            .background(Palette.SurfaceHover)
+            .border(1.dp, Palette.GlassRim, shape),
+    ) {
         if (coverUri != null) {
             AsyncImage(
                 model = ImageRequest.Builder(context).data(coverUrl(coverUri, size)).crossfade(350).build(),
@@ -151,36 +168,37 @@ fun <T> Segmented(options: List<Pair<T, String>>, value: T, onChange: (T) -> Uni
         spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
         label = "segment",
     )
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Palette.SurfaceHover)
+            .crystalGlass(shape, surface = Palette.Glass)
             .padding(4.dp)
             .onSizeChanged { width = it.width.toFloat() },
     ) {
         val count = options.size
         Box(
             Modifier
-                .height(38.dp)
+                .height(36.dp)
                 .fillMaxWidth(1f / count)
                 .graphicsLayer { translationX = offset * (width / count) }
-                .clip(RoundedCornerShape(11.dp))
-                .background(accent.copy(alpha = 0.22f)),
+                .clip(RoundedCornerShape(12.dp))
+                .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.14f))))
+                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             options.forEach { (key, label) ->
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(key) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
                         color = if (key == value) Palette.Text else Palette.Muted,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontWeight = if (key == value) FontWeight.SemiBold else FontWeight.Medium,
                     )
                 }
@@ -276,10 +294,17 @@ fun SeekBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, modifier
             },
     ) {
         val y = size.height / 2
-        val trackHeight = 4.dp.toPx() + 2.dp.toPx() * thumb
-        drawRoundRect(Color.White.copy(alpha = 0.12f), Offset(0f, y - trackHeight / 2), androidx.compose.ui.geometry.Size(size.width, trackHeight), androidx.compose.ui.geometry.CornerRadius(trackHeight / 2))
-        drawRoundRect(accent, Offset(0f, y - trackHeight / 2), androidx.compose.ui.geometry.Size(size.width * fraction, trackHeight), androidx.compose.ui.geometry.CornerRadius(trackHeight / 2))
-        drawCircle(Color.White, radius = 7.dp.toPx() * thumb, center = Offset(size.width * fraction, y))
+        val trackHeight = 3.5.dp.toPx() + 2.dp.toPx() * thumb
+        val fillWidth = (size.width * fraction).coerceAtLeast(trackHeight)
+        drawRoundRect(Color.White.copy(alpha = 0.14f), Offset(0f, y - trackHeight / 2), androidx.compose.ui.geometry.Size(size.width, trackHeight), androidx.compose.ui.geometry.CornerRadius(trackHeight / 2))
+        drawRoundRect(
+            Brush.horizontalGradient(listOf(accent.copy(alpha = 0.85f), Color.White)),
+            Offset(0f, y - trackHeight / 2),
+            androidx.compose.ui.geometry.Size(fillWidth, trackHeight),
+            androidx.compose.ui.geometry.CornerRadius(trackHeight / 2),
+        )
+        drawCircle(accent.copy(alpha = 0.32f), radius = (9.dp.toPx() * (0.55f + 0.45f * thumb)), center = Offset(size.width * fraction, y))
+        drawCircle(Color.White, radius = (4.dp.toPx() + 3.dp.toPx() * thumb), center = Offset(size.width * fraction, y))
     }
 }
 

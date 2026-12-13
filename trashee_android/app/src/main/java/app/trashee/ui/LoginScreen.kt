@@ -55,13 +55,13 @@ private fun PrimaryButton(text: String, modifier: Modifier = Modifier, onClick: 
 
 @Composable
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
     Box(
         modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Palette.SurfaceHover)
+            .height(42.dp)
+            .crystalGlass(shape, surface = Palette.Glass)
             .pressable(onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
 }

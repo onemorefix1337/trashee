@@ -21,6 +21,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,9 +70,10 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val shift = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { 90.dp.toPx() }
 
+    val dockShape = RoundedCornerShape(24.dp)
     Box(
         modifier
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
             .fillMaxWidth()
             .graphicsLayer { translationX = shift.value; alpha = 1f - (kotlin.math.abs(shift.value) / (threshold * 4)).coerceIn(0f, 0.4f) }
             .pointerInput(Unit) {
@@ -85,12 +89,15 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                     scope.launch { shift.snapTo(shift.value + amount) }
                 }
             }
-            .clip(RoundedCornerShape(22.dp))
-            .background(Palette.Surface)
-            .border(1.dp, Palette.Line, RoundedCornerShape(22.dp))
-            .pressable(scaleTo = 0.98f, onClick = onOpen),
+            .crystalGlass(
+                dockShape,
+                surface = Palette.GlassStrong,
+                rim = Brush.horizontalGradient(listOf(accent.copy(alpha = 0.45f), Palette.GlassRimBright, Palette.GlassRim)),
+            )
+            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.16f), Color.Transparent)))
+            .pressable(scaleTo = 0.985f, onClick = onOpen),
     ) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AnimatedContent(
                 targetState = track,
                 modifier = Modifier.weight(1f),
@@ -99,19 +106,23 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 label = "mini",
             ) { shown ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Cover(shown.coverUri, Modifier.size(48.dp), size = "100x100", radius = 12.dp)
+                    Cover(shown.coverUri, Modifier.size(46.dp), size = "100x100", radius = 12.dp)
                     Column {
-                        Text(shown.title, color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shown.title, color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(shown.artistNames, color = Palette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            IconAction(R.drawable.ic_prev, "Предыдущий", iconSize = 22.dp, box = 40.dp) { engine.previous() }
+            IconAction(R.drawable.ic_prev, "Предыдущий", iconSize = 21.dp, box = 38.dp) { engine.previous() }
             Box(
-                Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent).pressable(onClick = { engine.toggle() }),
+                Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Color.White, accent)))
+                    .pressable(onClick = { engine.toggle() }),
                 contentAlignment = Alignment.Center,
-            ) { PlayPauseIcon(ui.playing, 24.dp, androidx.compose.ui.graphics.Color.Black) }
-            IconAction(R.drawable.ic_next, "Следующий", iconSize = 22.dp, box = 40.dp) { engine.next() }
+            ) { PlayPauseIcon(ui.playing, 22.dp, Color(0xFF0C0A14)) }
+            IconAction(R.drawable.ic_next, "Следующий", iconSize = 21.dp, box = 38.dp) { engine.next() }
         }
         MiniProgress(Modifier.align(Alignment.BottomStart))
     }

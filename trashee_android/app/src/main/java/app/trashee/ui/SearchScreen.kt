@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -89,13 +90,23 @@ fun SearchScreen(padding: PaddingValues) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text("Поиск", color = Palette.Text, fontSize = 34.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        val searchShape = RoundedCornerShape(26.dp)
         Row(
             Modifier
                 .padding(horizontal = 20.dp)
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(Palette.SurfaceHover)
+                .crystalGlass(
+                    searchShape,
+                    surface = Palette.GlassStrong,
+                    rim = Brush.horizontalGradient(
+                        if (query.isNotEmpty()) {
+                            listOf(accent.copy(alpha = 0.6f), Palette.GlassRimBright)
+                        } else {
+                            listOf(Palette.GlassRimBright, Palette.GlassRim)
+                        },
+                    ),
+                )
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -28,6 +28,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,8 +97,18 @@ fun CollectionScreen(ref: CollectionRef, padding: PaddingValues) {
                 val pinned = pins.orEmpty().any { it.key == ref.key() }
                 LazyColumn(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = padding.calculateBottomPadding() + 16.dp)) {
                     item {
+                        val accent = LocalAccent.current
                         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Cover(data.coverUri, Modifier.size(220.dp), size = "400x400", radius = 24.dp, round = isArtist)
+                            Box(
+                                Modifier.drawBehind {
+                                    drawCircle(
+                                        Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent)),
+                                        radius = size.width * 0.78f,
+                                    )
+                                },
+                            ) {
+                                Cover(data.coverUri, Modifier.size(220.dp), size = "400x400", radius = 24.dp, round = isArtist)
+                            }
                             Spacer(Modifier.height(16.dp))
                             Text(data.title, color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                             Text(

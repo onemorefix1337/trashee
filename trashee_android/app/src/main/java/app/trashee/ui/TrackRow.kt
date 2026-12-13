@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,14 +64,23 @@ fun TrackRow(
     menu: Boolean = true,
 ) {
     val accent = LocalAccent.current
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier
             .fillMaxWidth()
             .appear(index)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .pressable(enabled = track.available, scaleTo = 0.985f, onClick = onClick)
-            .background(if (active) accent.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .then(
+                if (active) {
+                    Modifier
+                        .background(accent.copy(alpha = 0.14f))
+                        .border(1.dp, accent.copy(alpha = 0.36f), shape)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

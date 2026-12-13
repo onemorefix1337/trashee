@@ -50,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,12 +100,14 @@ private fun TabBar(selected: Route, onSelect: (Route) -> Unit) {
     // Four labels in a row only fit if the system's large-text setting is not applied to them in full.
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.1f))) {
+    val dockShape = RoundedCornerShape(26.dp)
     Row(
         Modifier
-            .fillMaxWidth()
-            .background(Palette.Bg)
             .navigationBarsPadding()
-            .height(64.dp)
+            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 2.dp)
+            .fillMaxWidth()
+            .crystalGlass(dockShape, surface = Palette.GlassStrong)
+            .height(62.dp)
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
@@ -113,7 +117,7 @@ private fun TabBar(selected: Route, onSelect: (Route) -> Unit) {
             Column(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .pressable(scaleTo = 0.92f) { onSelect(tab.route) }
                     .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -121,22 +125,34 @@ private fun TabBar(selected: Route, onSelect: (Route) -> Unit) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) accent.copy(alpha = 0.2f) else androidx.compose.ui.graphics.Color.Transparent)
-                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                        .then(
+                            if (active) {
+                                Modifier
+                                    .background(accent.copy(alpha = 0.24f))
+                                    .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     val bounce by androidx.compose.animation.core.animateFloatAsState(
-                        if (active) 1.14f else 1f,
+                        if (active) 1.12f else 1f,
                         spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium),
                         label = "tabBounce",
                     )
                     Ic(
-                        tab.icon, tint = if (active) Palette.Text else Palette.Muted, size = 22.dp,
+                        tab.icon, tint = if (active) Palette.Text else Palette.Muted, size = 21.dp,
                         modifier = Modifier.graphicsLayer { scaleX = bounce; scaleY = bounce },
                     )
                 }
                 Text(
-                    tab.label, color = if (active) Palette.Text else Palette.Muted, fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+                    tab.label,
+                    color = if (active) Palette.Text else Palette.Muted,
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -178,8 +194,8 @@ private fun MainShell() {
 
     // While the keyboard is up the bars would only sit on top of it.
     val keyboard = WindowInsets.isImeVisible
-    val tabBarHeight = 64.dp
-    val miniHeight = 76.dp
+    val tabBarHeight = 74.dp
+    val miniHeight = 82.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottom = if (keyboard) 0.dp else tabBarHeight + navInset + if (hasTrack) miniHeight else 0.dp
     val padding = PaddingValues(bottom = bottom)
@@ -213,13 +229,23 @@ private fun MainShell() {
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                Column {
-                    AnimatedVisibility(
-                        visible = hasTrack && !nav.playerOpen,
-                        enter = fadeIn() + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) { MiniPlayer(onOpen = { nav.playerOpen = true }) }
-                    TabBar(selected = nav.root, onSelect = { nav.tab(it) })
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Palette.Bg.copy(alpha = 0.88f), Palette.Bg),
+                            ),
+                        ),
+                ) {
+                    Column {
+                        AnimatedVisibility(
+                            visible = hasTrack && !nav.playerOpen,
+                            enter = fadeIn() + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) { MiniPlayer(onOpen = { nav.playerOpen = true }) }
+                        TabBar(selected = nav.root, onSelect = { nav.tab(it) })
+                    }
                 }
             }
 

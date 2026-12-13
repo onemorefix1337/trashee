@@ -1,6 +1,7 @@
 package app.trashee.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,32 +71,73 @@ fun WaveScreen(padding: PaddingValues) {
             }
         }
         item {
+            val heroShape = RoundedCornerShape(28.dp)
             Box(
                 Modifier
                     .padding(horizontal = 20.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(BrandGradient)
+                    .crystalGlass(
+                        heroShape,
+                        surface = Palette.GlassStrong,
+                        rim = Brush.linearGradient(
+                            listOf(
+                                accent.copy(alpha = if (waveOn) 0.72f else 0.36f),
+                                Palette.GlassRimBright,
+                                Color(0x558F6BFF),
+                            ),
+                        ),
+                    )
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0x4DFF5C8A),
+                                Color(0x3DB36BFF),
+                                Color(0x3312111C),
+                            ),
+                        ),
+                    )
                     .pressable(scaleTo = 0.98f) { if (ui.wave) app.engine.toggle() else app.engine.startWave() }
-                    .padding(24.dp),
+                    .padding(22.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (waveOn) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                if (waveOn) "В эфире" else "Персональный поток",
+                                color = if (waveOn) accent else Palette.Muted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             if (waveOn) "Играет волна" else "Бесконечное радио",
-                            color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                            color = Palette.Text, fontSize = 23.sp, fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             if (waveOn) "Нажми, чтобы поставить на паузу" else "Подбирается под твой вкус и настроение",
-                            color = Color.Black.copy(alpha = 0.7f), fontSize = 14.sp,
+                            color = Palette.Muted, fontSize = 13.sp,
                         )
                     }
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        Modifier
+                            .size(62.dp)
+                            .clip(CircleShape)
+                            .background(Brush.radialGradient(listOf(Color.White, accent)))
+                            .border(1.dp, Palette.GlassRimBright, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         when {
-                            ui.loading && !ui.playing -> CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
-                            waveOn -> Ic(R.drawable.ic_pause, tint = Color.White, size = 30.dp)
-                            else -> Ic(R.drawable.ic_play, tint = Color.White, size = 30.dp)
+                            ui.loading && !ui.playing -> CircularProgressIndicator(color = Color(0xFF0C0A14), strokeWidth = 3.dp, modifier = Modifier.size(26.dp))
+                            waveOn -> Ic(R.drawable.ic_pause, tint = Color(0xFF0C0A14), size = 28.dp)
+                            else -> Ic(R.drawable.ic_play, tint = Color(0xFF0C0A14), size = 28.dp)
                         }
                     }
                 }

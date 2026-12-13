@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -155,14 +156,19 @@ fun PlayerScreen() {
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth().height(52.dp).then(dismissDrag), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(54.dp).then(dismissDrag), verticalAlignment = Alignment.CenterVertically) {
                 IconAction(R.drawable.ic_chevron_down, "Свернуть") { nav.playerOpen = false }
-                Text(
-                    if (ui.wave) "Моя волна" else "Сейчас играет",
-                    color = Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                Segmented(
+                    options = listOf(
+                        PlayerMode.Cover to "Обложка",
+                        PlayerMode.Lyrics to "Текст",
+                        PlayerMode.Queue to "Очередь",
+                    ),
+                    value = mode,
+                    onChange = { mode = it },
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 )
-                Spacer(Modifier.size(44.dp))
+                TrackMenuButton(track)
             }
 
             Box(
@@ -276,9 +282,20 @@ fun PlayerScreen() {
                 ) { engine.toggleShuffle() }
                 IconAction(R.drawable.ic_prev, "Предыдущий", iconSize = 32.dp, box = 56.dp) { engine.previous() }
                 Box(
-                    Modifier.size(76.dp).clip(CircleShape).background(accent).pressable(scaleTo = 0.9f) { engine.toggle() },
+                    Modifier
+                        .size(76.dp)
+                        .drawBehind {
+                            drawCircle(
+                                Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent)),
+                                radius = this.size.width * 0.78f,
+                            )
+                        }
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color.White, accent)))
+                        .border(1.dp, Palette.GlassRimBright, CircleShape)
+                        .pressable(scaleTo = 0.9f) { engine.toggle() },
                     contentAlignment = Alignment.Center,
-                ) { PlayPauseIcon(ui.playing, 36.dp, Color.Black) }
+                ) { PlayPauseIcon(ui.playing, 36.dp, Color(0xFF0C0A14)) }
                 IconAction(R.drawable.ic_next, "Следующий", iconSize = 32.dp, box = 56.dp) { engine.next() }
                 IconAction(
                     if (ui.repeat == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
@@ -287,20 +304,20 @@ fun PlayerScreen() {
                 ) { engine.cycleRepeat() }
             }
 
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 10.dp)
+                    .crystalGlass(RoundedCornerShape(22.dp), surface = Palette.Glass)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconAction(R.drawable.ic_thumb_down, "Не нравится", tint = Palette.Muted) { engine.dislikeCurrent() }
                 IconAction(
                     R.drawable.ic_wave, "Моя волна по треку",
                     tint = if (ui.wave) accent else Palette.Muted,
                 ) { engine.startWaveAfterCurrent("track:${track.id}") }
-                IconAction(
-                    R.drawable.ic_lyrics, "Текст",
-                    tint = if (mode == PlayerMode.Lyrics) accent else Palette.Muted,
-                ) { mode = if (mode == PlayerMode.Lyrics) PlayerMode.Cover else PlayerMode.Lyrics }
-                IconAction(
-                    R.drawable.ic_queue, "Очередь",
-                    tint = if (mode == PlayerMode.Queue) accent else Palette.Muted,
-                ) { mode = if (mode == PlayerMode.Queue) PlayerMode.Cover else PlayerMode.Queue }
                 SleepAction()
                 DevicesAction()
                 IconAction(R.drawable.ic_download, "Скачать файл", tint = Palette.Muted) { downloadTrackFile(app, track) }

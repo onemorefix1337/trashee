@@ -44,7 +44,7 @@ internal fun Card(title: String, content: @Composable () -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(title, color = Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.Surface).padding(16.dp),
+            Modifier.fillMaxWidth().crystalGlass(RoundedCornerShape(22.dp), surface = Palette.Glass).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) { content() }
     }
