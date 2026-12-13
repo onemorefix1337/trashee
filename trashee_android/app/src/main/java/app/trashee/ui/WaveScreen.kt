@@ -83,16 +83,16 @@ fun WaveScreen(padding: PaddingValues) {
                             listOf(
                                 accent.copy(alpha = if (waveOn) 0.72f else 0.36f),
                                 Palette.GlassRimBright,
-                                Color(0x558F6BFF),
+                                accent.copy(alpha = 0.14f),
                             ),
                         ),
                     )
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                Color(0x4DFF5C8A),
-                                Color(0x3DB36BFF),
-                                Color(0x3312111C),
+                                accent.copy(alpha = if (waveOn) 0.30f else 0.22f),
+                                accent.copy(alpha = 0.10f),
+                                Color.Transparent,
                             ),
                         ),
                     )

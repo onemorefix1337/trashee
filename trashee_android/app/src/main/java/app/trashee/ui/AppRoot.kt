@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -100,60 +102,60 @@ private fun TabBar(selected: Route, onSelect: (Route) -> Unit) {
     // Four labels in a row only fit if the system's large-text setting is not applied to them in full.
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.1f))) {
-    val dockShape = RoundedCornerShape(26.dp)
-    Row(
+    Column(
         Modifier
-            .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 2.dp)
             .fillMaxWidth()
-            .crystalGlass(dockShape, surface = Palette.GlassStrong)
-            .height(62.dp)
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+            .background(Palette.Bg.copy(alpha = 0.92f)),
     ) {
-        TABS.forEach { tab ->
-            val active = tab.route == selected
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .pressable(scaleTo = 0.92f) { onSelect(tab.route) }
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.GlassRim))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(58.dp)
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TABS.forEach { tab ->
+                val active = tab.route == selected
+                Column(
                     Modifier
+                        .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
-                        .then(
-                            if (active) {
-                                Modifier
-                                    .background(accent.copy(alpha = 0.24f))
-                                    .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .pressable(scaleTo = 0.92f) { onSelect(tab.route) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val bounce by androidx.compose.animation.core.animateFloatAsState(
                         if (active) 1.12f else 1f,
                         spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium),
                         label = "tabBounce",
                     )
+                    Box(
+                        Modifier
+                            .width(24.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) accent else Color.Transparent),
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Ic(
-                        tab.icon, tint = if (active) Palette.Text else Palette.Muted, size = 21.dp,
+                        tab.icon,
+                        tint = if (active) Palette.Text else Palette.Muted,
+                        size = 21.dp,
                         modifier = Modifier.graphicsLayer { scaleX = bounce; scaleY = bounce },
                     )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        tab.label,
+                        color = if (active) Palette.Text else Palette.Muted,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
-                Text(
-                    tab.label,
-                    color = if (active) Palette.Text else Palette.Muted,
-                    fontSize = 11.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false,
-                )
             }
         }
     }
@@ -194,8 +196,8 @@ private fun MainShell() {
 
     // While the keyboard is up the bars would only sit on top of it.
     val keyboard = WindowInsets.isImeVisible
-    val tabBarHeight = 74.dp
-    val miniHeight = 82.dp
+    val tabBarHeight = 59.dp
+    val miniHeight = 76.dp
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottom = if (keyboard) 0.dp else tabBarHeight + navInset + if (hasTrack) miniHeight else 0.dp
     val padding = PaddingValues(bottom = bottom)

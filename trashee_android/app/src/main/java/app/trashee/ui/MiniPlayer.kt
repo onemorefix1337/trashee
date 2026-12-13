@@ -70,10 +70,10 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val shift = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { 90.dp.toPx() }
 
-    val dockShape = RoundedCornerShape(24.dp)
+    val dockShape = RoundedCornerShape(20.dp)
     Box(
         modifier
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .fillMaxWidth()
             .graphicsLayer { translationX = shift.value; alpha = 1f - (kotlin.math.abs(shift.value) / (threshold * 4)).coerceIn(0f, 0.4f) }
             .pointerInput(Unit) {
@@ -92,12 +92,12 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
             .crystalGlass(
                 dockShape,
                 surface = Palette.GlassStrong,
-                rim = Brush.horizontalGradient(listOf(accent.copy(alpha = 0.45f), Palette.GlassRimBright, Palette.GlassRim)),
+                rim = Brush.horizontalGradient(listOf(accent.copy(alpha = 0.42f), Palette.GlassRimBright, Palette.GlassRim)),
             )
-            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.16f), Color.Transparent)))
+            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.14f), Color.Transparent)))
             .pressable(scaleTo = 0.985f, onClick = onOpen),
     ) {
-        Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AnimatedContent(
                 targetState = track,
                 modifier = Modifier.weight(1f),
@@ -105,26 +105,26 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 contentKey = { it.id },
                 label = "mini",
             ) { shown ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Cover(shown.coverUri, Modifier.size(46.dp), size = "100x100", radius = 12.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Cover(shown.coverUri, Modifier.size(44.dp), size = "100x100", radius = 12.dp)
                     Column {
-                        Text(shown.title, color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(shown.artistNames, color = Palette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shown.title, color = Palette.Text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shown.artistNames, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            IconAction(R.drawable.ic_prev, "Предыдущий", iconSize = 21.dp, box = 38.dp) { engine.previous() }
+            IconAction(R.drawable.ic_prev, "Предыдущий", iconSize = 20.dp, box = 36.dp) { engine.previous() }
             Box(
                 Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(Brush.radialGradient(listOf(Color.White, accent)))
                     .pressable(onClick = { engine.toggle() }),
                 contentAlignment = Alignment.Center,
-            ) { PlayPauseIcon(ui.playing, 22.dp, Color(0xFF0C0A14)) }
-            IconAction(R.drawable.ic_next, "Следующий", iconSize = 21.dp, box = 38.dp) { engine.next() }
+            ) { PlayPauseIcon(ui.playing, 20.dp, Color(0xFF0C0A14)) }
+            IconAction(R.drawable.ic_next, "Следующий", iconSize = 20.dp, box = 36.dp) { engine.next() }
         }
-        MiniProgress(Modifier.align(Alignment.BottomStart))
+        MiniProgress(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp))
     }
 }
 
