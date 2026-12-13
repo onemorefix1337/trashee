@@ -40,6 +40,7 @@ import Ambient from './components/Ambient'
 import BackButton from './components/BackButton'
 import CollectionPage from './components/CollectionPage'
 import LibraryPage from './components/LibraryPage'
+import { MonitorScreenIcon } from './components/Icons'
 import Login from './components/Login'
 import MiniBar from './components/MiniBar'
 import Offline from './components/Offline'
@@ -48,7 +49,7 @@ import SearchPage from './components/SearchPage'
 import SettingsPage from './components/SettingsPage'
 import SimilarPage from './components/SimilarPage'
 import Sidebar from './components/Sidebar'
-import SpatialHud from './components/SpatialHud'
+import SpatialHud, { HUD_REQUESTED_VIEW_KEY } from './components/SpatialHud'
 import ToastHost from './components/ToastHost'
 import PlaylistPicker from './components/PlaylistPicker'
 import ParticleDissolve, { type WindowTransitionMode } from './components/ParticleDissolve'
@@ -542,6 +543,22 @@ export default function App(): JSX.Element {
           <BackButton />
           {isTauri && (
             <div className="titlebar-right">
+              <button
+                type="button"
+                className="hud-launch-pill"
+                onClick={() => {
+                  try {
+                    localStorage.setItem(HUD_REQUESTED_VIEW_KEY, 'ambient')
+                  } catch {
+                    /* ignore storage errors */
+                  }
+                  void rustHud.openFromMain()
+                }}
+                title="Огромный плеер на весь экран"
+              >
+                <MonitorScreenIcon size={13} />
+                <span>Экран</span>
+              </button>
               <button
                 type="button"
                 className="hud-launch-pill"

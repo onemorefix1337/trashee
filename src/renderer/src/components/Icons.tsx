@@ -187,3 +187,9 @@ export const StageViewIcon = (p: IconProps): JSX.Element => (
     <circle cx="15" cy="11" r="2" fill="currentColor" stroke="none" />
   </Svg>
 )
+export const MonitorScreenIcon = (p: IconProps): JSX.Element => (
+  <Svg {...p}>
+    <path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5A2.5 2.5 0 0 1 17.5 20H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15" />
+    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+  </Svg>
+)
