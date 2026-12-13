@@ -66,7 +66,7 @@ export type HudView = 'browse' | 'stage' | 'ambient'
 type BrowseTab = 'liked' | 'playlists'
 type StageTab = 'upnext' | 'liked' | 'playlists'
 
-function readRequestedView(): HudView {
+function peekRequestedView(): HudView | null {
   try {
     const val = localStorage.getItem(HUD_REQUESTED_VIEW_KEY)
     if (val === 'browse' || val === 'stage' || val === 'ambient') {
@@ -76,7 +76,11 @@ function readRequestedView(): HudView {
   } catch {
     /* ignore storage errors */
   }
-  return 'browse'
+  return null
+}
+
+function readRequestedView(): HudView {
+  return peekRequestedView() ?? 'browse'
 }
 
 function formatClock(now: Date): { date: string; time: string } {
@@ -103,8 +107,7 @@ function HudEqBars({ active }: { active: boolean }): JSX.Element {
 export interface SpatialHudProps {
   account: Account
   overlay?: boolean
-  closing?: boolean
-  openSeq?: number
+  open?: boolean
   hotkey?: string
   onRequestClose?: () => void
 }
@@ -112,10 +115,11 @@ export interface SpatialHudProps {
 export default function SpatialHud({
   account,
   overlay = false,
-  closing = false,
+  open = true,
   hotkey = 'Alt+Space',
   onRequestClose
 }: SpatialHudProps): JSX.Element {
+  const closing = !open
   const track = usePlayer(currentTrack)
   const queue = usePlayer((s) => s.queue)
   const index = usePlayer((s) => s.index)
@@ -149,15 +153,27 @@ export default function SpatialHud({
   const lyricLineRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), CLOCK_TICK_MS)
-    return () => clearInterval(id)
-  }, [])
+    if (!open) return
+    const requested = peekRequestedView()
+    if (requested) {
+      setView(requested)
+    }
+  }, [open])
 
   useEffect(() => {
-    if (!overlay || view !== 'browse') return
-    const timer = setTimeout(() => searchInputRef.current?.focus(), 70)
+    if (!open) return
+    setNow(new Date())
+    const id = setInterval(() => setNow(new Date()), CLOCK_TICK_MS)
+    return () => clearInterval(id)
+  }, [open])
+
+  useEffect(() => {
+    if (!overlay || !open || view !== 'browse') return
+    const timer = setTimeout(() => {
+      searchInputRef.current?.focus({ preventScroll: true })
+    }, 290)
     return () => clearTimeout(timer)
-  }, [overlay, view])
+  }, [overlay, open, view])
 
   // Subtle ambient auto-dim when cursor rests in Fullscreen PC Player mode
   useEffect(() => {
@@ -415,8 +431,8 @@ export default function SpatialHud({
     <LayoutGroup id={overlay ? 'hud-overlay-layout' : 'hud-main-layout'}>
       <div
         ref={rootRef}
-        className={`hud-root${overlay ? ' hud-overlay' : ''}${view === 'ambient' ? ' hud-ambient' : ''}${ambientIdle ? ' is-idle' : ''}`}
-        style={hudStyle}
+        className={`hud-root${overlay ? ' hud-overlay' : ''}${open ? ' is-open' : ''}${view === 'ambient' ? ' hud-ambient' : ''}${ambientIdle ? ' is-idle' : ''}`}
+        style={{ ...hudStyle, pointerEvents: open ? 'auto' : 'none' }}
         data-hud-dismiss="true"
         onClick={handleBackdropClick}
       >
@@ -444,15 +460,15 @@ export default function SpatialHud({
         </AnimatePresence>
 
         <header className="hud-topbar" data-hud-dismiss="true">
-          <AnimatePresence>
+          <AnimatePresence mode="popLayout" initial={false}>
             {view === 'ambient' && (
               <motion.div
                 key="top-brand"
                 className="hud-ambient-brand"
-                initial={{ opacity: 0, x: -24 }}
+                initial={overlay ? false : { opacity: 0, x: -24 }}
                 animate={closing ? { opacity: 0, x: -28 } : { opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_FAST, delay: 0.05 }}
+                transition={closing ? EXIT_MOTION : { ...SPRING_FAST, delay: 0.04 }}
               >
                 <span className="hud-live-dot" aria-hidden="true" />
                 <span>trashee</span>
@@ -466,9 +482,9 @@ export default function SpatialHud({
               <motion.div
                 key="top-clock"
                 className="hud-clock-wrap"
-                initial={{ opacity: 0, y: -44, scale: 0.84 }}
+                initial={overlay ? false : { opacity: 0, y: -44, scale: 0.84 }}
                 animate={closing ? { opacity: 0, y: -46, scale: 0.84 } : { opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -32, scale: 0.88 }}
+                exit={{ opacity: 0, y: -28, scale: 0.9, transition: { duration: 0.18, ease: 'easeOut' } }}
                 transition={closing ? EXIT_MOTION : SPRING_PANEL}
               >
                 <span className="hud-date">{date}</span>
@@ -479,9 +495,9 @@ export default function SpatialHud({
 
           <motion.div
             className="hud-top-actions"
-            initial={{ opacity: 0, y: -22, scale: 0.94 }}
+            initial={overlay ? false : { opacity: 0, y: -22, scale: 0.94 }}
             animate={closing ? { opacity: 0, y: -26, scale: 0.92 } : { opacity: 1, y: 0, scale: 1 }}
-            transition={closing ? EXIT_MOTION : { ...SPRING_FAST, delay: 0.04 }}
+            transition={closing ? EXIT_MOTION : { ...SPRING_FAST, delay: 0.03 }}
           >
             <div className="hud-mode-switcher" role="group" aria-label="Режим HUD">
               <button
@@ -592,8 +608,8 @@ export default function SpatialHud({
                 <motion.aside
                   className="hud-rail-floating"
                   aria-label="Очередь"
-                  style={{ transformPerspective: 1100 }}
-                  initial={{ opacity: 0, x: -110, y: 24, rotateY: 36, rotateZ: -2, scale: 0.8 }}
+                  style={{ transformPerspective: 1100, willChange: 'transform, opacity' }}
+                  initial={overlay ? false : { opacity: 0, x: -110, y: 24, rotateY: 36, rotateZ: -2, scale: 0.8 }}
                   animate={
                     closing
                       ? { opacity: 0, x: -104, rotateY: 42, scale: 0.78 }
@@ -640,7 +656,7 @@ export default function SpatialHud({
                     const isActive = railUsingQueue ? i === index : track?.id === item.id
                     const art = coverUrl(item, '100x100')
                     return (
-                      <motion.button
+                      <button
                         type="button"
                         key={`${item.id}-${i}`}
                         className={`hud-queue-item${isActive ? ' active' : ''}`}
@@ -648,11 +664,6 @@ export default function SpatialHud({
                           if (railUsingQueue) jumpTo(i)
                           else playTracks(railList, i)
                         }}
-                        initial={{ opacity: 0, x: -10 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.2, delay: Math.min(i, 8) * 0.022 }}
-                        whileHover={{ x: 4 }}
-                        whileTap={{ scale: 0.98 }}
                       >
                         {art ? (
                           <img src={art} alt="" loading="lazy" />
@@ -664,7 +675,7 @@ export default function SpatialHud({
                           <div className="hud-queue-artist">{artistNames(item)}</div>
                         </div>
                         {isActive && <HudEqBars active={playing} />}
-                      </motion.button>
+                      </button>
                     )
                   })
                 )}
@@ -674,15 +685,15 @@ export default function SpatialHud({
             <section className="hud-center" data-hud-dismiss="true">
               <motion.div
                 className="hud-glass hud-results-card"
-                style={{ transformPerspective: 1200 }}
-                initial={{ opacity: 0, y: 38, rotateX: -11, scale: 0.84 }}
+                style={{ transformPerspective: 1200, willChange: 'transform, opacity' }}
+                initial={overlay ? false : { opacity: 0, y: 38, rotateX: -11, scale: 0.84 }}
                 animate={
                   closing
                     ? { opacity: 0, y: -26, rotateX: 12, scale: 0.82 }
                     : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
                 }
                 exit={{ opacity: 0, y: -18, rotateX: 8, scale: 0.88 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.05 }}
+                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.04 }}
               >
                 <div className="hud-glass-sheen" aria-hidden="true" />
                 <div className="hud-prismatic-rim" aria-hidden="true" />
@@ -723,22 +734,17 @@ export default function SpatialHud({
                       <div className="hud-empty-note">Плейлисты пока не загружены</div>
                     ) : (
                       <div className="hud-grid">
-                        {playlists.slice(0, 6).map((pl, i) => {
+                        {playlists.slice(0, 6).map((pl) => {
                           const art = pl.coverUri
                             ? coverUrl({ coverUri: pl.coverUri }, '200x200')
                             : null
                           return (
-                            <motion.button
+                            <button
                               type="button"
                               key={pl.key}
                               className="hud-tile"
                               onClick={() => playPlaylist(pl)}
                               title={pl.title}
-                              initial={{ opacity: 0, y: 10, scale: 0.92 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              transition={{ ...SPRING_FAST, delay: 0.05 + i * 0.025 }}
-                              whileHover={{ y: -4, scale: 1.03 }}
-                              whileTap={{ scale: 0.96 }}
                             >
                               <div className="hud-tile-art">
                                 {art ? (
@@ -754,7 +760,7 @@ export default function SpatialHud({
                               </div>
                               <div className="hud-tile-title">{pl.title}</div>
                               <div className="hud-tile-sub">{pl.trackCount} треков</div>
-                            </motion.button>
+                            </button>
                           )
                         })}
                       </div>
@@ -773,17 +779,12 @@ export default function SpatialHud({
                         const art = coverUrl(item, '200x200')
                         const active = track?.id === item.id
                         return (
-                          <motion.button
+                          <button
                             type="button"
                             key={item.id}
                             className={`hud-tile${active ? ' active' : ''}`}
                             onClick={() => playTracks(displayedTracks, i)}
                             title={`${item.title} — ${artistNames(item)}`}
-                            initial={{ opacity: 0, y: 10, scale: 0.92 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            transition={{ ...SPRING_FAST, delay: 0.06 + i * 0.025 }}
-                            whileHover={{ y: -4, scale: 1.03 }}
-                            whileTap={{ scale: 0.96 }}
                           >
                             <div className="hud-tile-art">
                               {art && <img src={art} alt="" loading="lazy" />}
@@ -793,7 +794,7 @@ export default function SpatialHud({
                             </div>
                             <div className="hud-tile-title">{item.title}</div>
                             <div className="hud-tile-sub">{artistNames(item)}</div>
-                          </motion.button>
+                          </button>
                         )
                       })}
                     </div>
@@ -806,24 +807,19 @@ export default function SpatialHud({
                       <span>Artists</span>
                     </div>
                     <div className="hud-artists-row">
-                      {artists.map((artist, i) => (
-                        <motion.button
+                      {artists.map((artist) => (
+                        <button
                           type="button"
                           key={artist.id}
                           className="hud-artist-chip"
                           onClick={() => updateQuery(artist.name)}
                           title={artist.name}
-                          initial={{ opacity: 0, scale: 0.86 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ ...SPRING_FAST, delay: 0.12 + i * 0.02 }}
-                          whileHover={{ scale: 1.07 }}
-                          whileTap={{ scale: 0.94 }}
                         >
                           <div className="hud-artist-avatar">
                             {artist.cover && <img src={artist.cover} alt="" loading="lazy" />}
                           </div>
                           <span className="hud-artist-name">{artist.name}</span>
-                        </motion.button>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -832,14 +828,15 @@ export default function SpatialHud({
 
               <motion.div
                 className="hud-glass hud-search-pill"
-                initial={{ opacity: 0, y: 54, scaleX: 0.84, scaleY: 0.9 }}
+                style={{ willChange: 'transform, opacity' }}
+                initial={overlay ? false : { opacity: 0, y: 54, scaleX: 0.84, scaleY: 0.9 }}
                 animate={
                   closing
                     ? { opacity: 0, y: 56, scaleX: 0.86, scaleY: 0.9 }
                     : { opacity: 1, y: 0, scaleX: 1, scaleY: 1 }
                 }
                 exit={{ opacity: 0, y: 28, scale: 0.9 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.08 }}
+                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.07 }}
               >
                 <SearchIcon size={16} />
                 <input
@@ -873,15 +870,15 @@ export default function SpatialHud({
 
               <motion.div
                 className="hud-glass hud-dock"
-                style={{ transformPerspective: 1100 }}
-                initial={{ opacity: 0, y: 72, rotateX: -12, scale: 0.86 }}
+                style={{ transformPerspective: 1100, willChange: 'transform, opacity' }}
+                initial={overlay ? false : { opacity: 0, y: 72, rotateX: -12, scale: 0.86 }}
                 animate={
                   closing
                     ? { opacity: 0, y: 80, rotateX: 10, scale: 0.84 }
                     : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
                 }
                 exit={{ opacity: 0, y: 36, scale: 0.9 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.12 }}
+                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.1 }}
               >
                 <HudSpectrum accentRgb={accentRgb} variant="dock" />
 
@@ -1027,8 +1024,8 @@ export default function SpatialHud({
             key="hud-expanded-stage"
             className="hud-expanded-wrap"
             data-hud-dismiss="true"
-            style={{ transformPerspective: 1300 }}
-            initial={{ opacity: 0, scale: 0.84, y: 36, rotateX: -8 }}
+            style={{ transformPerspective: 1300, willChange: 'transform, opacity' }}
+            initial={overlay ? false : { opacity: 0, scale: 0.84, y: 36, rotateX: -8 }}
             animate={
               closing
                 ? { opacity: 0, scale: 0.82, y: 30, rotateX: 10 }
@@ -1333,14 +1330,15 @@ export default function SpatialHud({
           <motion.div
             key="hud-ambient-screen"
             className="hud-ambient-layout"
-            initial={{ opacity: 0 }}
+            style={{ willChange: 'transform, opacity' }}
+            initial={overlay ? false : { opacity: 0 }}
             animate={
               closing
                 ? { opacity: 0, scale: 0.88, y: 22 }
                 : { opacity: 1, scale: 1, y: 0 }
             }
             exit={{ opacity: 0, scale: 0.94 }}
-            transition={closing ? EXIT_MOTION : { duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            transition={closing ? EXIT_MOTION : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           >
             <div className="hud-ambient-main">
               <div className="hud-ambient-left">

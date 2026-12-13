@@ -132,7 +132,7 @@ pub fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
     .resizable(false)
     .position(x, y)
     .inner_size(w, h)
-    .visible(true);
+    .visible(false);
 
     #[cfg(target_os = "macos")]
     let builder = builder.visible_on_all_workspaces(true);
@@ -154,15 +154,18 @@ pub fn show_hud(app: &AppHandle) {
     let _ = win.set_position(LogicalPosition::new(x, y));
     let _ = win.set_size(LogicalSize::new(w, h));
     let _ = win.eval(&hud_safe_insets_script(app));
-    let _ = win.show();
-    let _ = win.set_focus();
     if !just_created {
         let _ = app.emit_to(HUD_WINDOW_LABEL, "hud:open", ());
+        let _ = win.show();
+        let _ = win.set_focus();
     }
 }
 
 pub fn mark_hud_ready(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(HUD_WINDOW_LABEL) {
+        let (x, y, w, h) = monitor_logical_bounds(app);
+        let _ = win.set_position(LogicalPosition::new(x, y));
+        let _ = win.set_size(LogicalSize::new(w, h));
         let _ = win.eval(&hud_safe_insets_script(app));
         let _ = win.show();
         let _ = win.set_focus();

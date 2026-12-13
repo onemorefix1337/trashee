@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { MotionConfig, motion } from 'motion/react'
 import type { Account } from '../../../shared/types'
 import { rustAudio, rustHud } from '../lib/tauri-bridge'
 import { loadLikedIds } from '../store/player'
@@ -8,45 +8,52 @@ import SpatialHud from './SpatialHud'
 import ToastHost from './ToastHost'
 
 const FALLBACK_ACCOUNT: Account = { uid: 0, login: 'trashee', hasPlus: false }
-const EXIT_DURATION_MS = 380
+const EXIT_DURATION_MS = 360
 
 export default function HudOverlay(): JSX.Element {
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
-  const [visible, setVisible] = useState(true)
-  const [closing, setClosing] = useState(false)
-  const [openSeq, setOpenSeq] = useState(1)
+  const [open, setOpen] = useState(false)
   const [hotkey, setHotkey] = useState('Alt+Space')
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const visibleRef = useRef(true)
+  const rafRef = useRef<number | null>(null)
 
-  useEffect(() => {
-    visibleRef.current = visible
-  }, [visible])
-
-  const clearHideTimer = (): void => {
+  const clearTimers = (): void => {
     if (hideTimerRef.current) {
       clearTimeout(hideTimerRef.current)
       hideTimerRef.current = null
     }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
   }
 
+  const triggerOpen = useCallback(() => {
+    clearTimers()
+    // Ensure one compositor frame settles in the closed pose so opening animates cleanly on GPU.
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null
+        setOpen(true)
+      })
+    })
+  }, [])
+
   const requestClose = useCallback(() => {
-    clearHideTimer()
-    setClosing(true)
+    clearTimers()
+    setOpen(false)
     hideTimerRef.current = setTimeout(() => {
       hideTimerRef.current = null
-      setVisible(false)
-      setClosing(false)
       void rustHud.hide()
     }, EXIT_DURATION_MS)
   }, [])
 
   useEffect(() => {
-    void rustAudio.setVisualizerActive(visible && !closing)
+    void rustAudio.setVisualizerActive(open)
     return () => {
       void rustAudio.setVisualizerActive(false)
     }
-  }, [visible, closing])
+  }, [open])
 
   useEffect(() => {
     void rustHud
@@ -71,12 +78,7 @@ export default function HudOverlay(): JSX.Element {
       .catch(() => setAccount(null))
 
     const unsubOpen = rustHud.onOpen(() => {
-      clearHideTimer()
-      setClosing(false)
-      if (!visibleRef.current) {
-        setOpenSeq((s) => s + 1)
-      }
-      setVisible(true)
+      triggerOpen()
       void loadLikedIds()
       void window.api.restoreSession().then((res) => {
         if (res.status === 'ok') {
@@ -96,58 +98,48 @@ export default function HudOverlay(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => {
-      clearHideTimer()
+      clearTimers()
       unsubOpen()
       unsubClose()
       window.removeEventListener('keydown', onKey)
     }
-  }, [requestClose])
+  }, [triggerOpen, requestClose])
 
   return (
     <MotionConfig reducedMotion="user">
-      <AnimatePresence>
-        {visible && account !== null && (
-          <SpatialHud
-            key={`hud-${openSeq}`}
-            account={account ?? FALLBACK_ACCOUNT}
-            overlay
-            closing={closing}
-            openSeq={openSeq}
-            hotkey={hotkey}
-            onRequestClose={requestClose}
-          />
-        )}
-        {visible && account === null && (
-          <motion.div
-            key={`hud-unauth-${openSeq}`}
-            className="hud-root hud-overlay"
-            style={{ justifyContent: 'center' }}
-            onClick={(ev) => {
-              if (ev.target === ev.currentTarget) requestClose()
-            }}
-            initial={{ opacity: 0, scale: 0.88, y: 18 }}
-            animate={
-              closing
-                ? { opacity: 0, scale: 0.88, y: 18 }
-                : { opacity: 1, scale: 1, y: 0 }
-            }
-            exit={{ opacity: 0, scale: 0.88, y: 18 }}
-            transition={{ type: 'spring', stiffness: 290, damping: 24 }}
-          >
-            <div className="hud-glass" style={{ padding: '22px 28px', borderRadius: 20 }}>
-              <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>
-                Сначала войдите в trashee
-              </div>
-              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.65)', marginBottom: 14 }}>
-                После входа Spatial HUD открывается поверх всех окон по {hotkey}.
-              </div>
-              <button className="hud-pill-btn" onClick={requestClose}>
-                Закрыть
-              </button>
+      {account !== null && (
+        <SpatialHud
+          account={account ?? FALLBACK_ACCOUNT}
+          overlay
+          open={open}
+          hotkey={hotkey}
+          onRequestClose={requestClose}
+        />
+      )}
+      {account === null && (
+        <motion.div
+          className="hud-root hud-overlay"
+          style={{ justifyContent: 'center', pointerEvents: open ? 'auto' : 'none' }}
+          onClick={(ev) => {
+            if (ev.target === ev.currentTarget) requestClose()
+          }}
+          initial={false}
+          animate={open ? { opacity: 1, scale: 1, y: 0 } : { opacity: 0, scale: 0.9, y: 18 }}
+          transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+        >
+          <div className="hud-glass" style={{ padding: '22px 28px', borderRadius: 20 }}>
+            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>
+              Сначала войдите в trashee
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.65)', marginBottom: 14 }}>
+              После входа Spatial HUD открывается поверх всех окон по {hotkey}.
+            </div>
+            <button className="hud-pill-btn" onClick={requestClose}>
+              Закрыть
+            </button>
+          </div>
+        </motion.div>
+      )}
       <PlaylistPicker />
       <ToastHost />
     </MotionConfig>
