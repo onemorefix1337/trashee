@@ -21,13 +21,17 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -61,9 +65,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.trashee.R
 import app.trashee.player.coverUrl
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -344,5 +350,68 @@ fun Modifier.appear(index: Int): Modifier {
     return this.graphicsLayer {
         alpha = progress.value
         translationY = (1f - progress.value) * 24.dp.toPx()
+    }
+}
+
+@Composable
+fun SheetDragHandle() {
+    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(width = 38.dp, height = 4.dp)
+                .clip(CircleShape)
+                .background(Palette.GlassRimBright),
+        )
+    }
+}
+
+@Composable
+fun SheetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Palette.SurfaceHover)
+            .border(1.dp, Palette.GlassRim, shape),
+        content = content,
+    )
+}
+
+@Composable
+fun SheetDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 64.dp, end = 14.dp).height(1.dp).background(Palette.Line))
+}
+
+@Composable
+fun SheetActionRow(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String? = null,
+    iconTint: Color = Palette.Text,
+    titleColor: Color = Palette.Text,
+    badgeBg: Color = Color.White.copy(alpha = 0.06f),
+    showChevron: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressable(scaleTo = 0.98f, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(badgeBg),
+            contentAlignment = Alignment.Center,
+        ) { Ic(icon, tint = iconTint, size = 19.dp) }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = titleColor, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, color = Palette.Muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (showChevron) Ic(R.drawable.ic_chevron_right, tint = Palette.Muted, size = 18.dp)
     }
 }

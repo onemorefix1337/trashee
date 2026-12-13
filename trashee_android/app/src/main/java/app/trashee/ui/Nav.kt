@@ -21,6 +21,9 @@ class Nav {
     val stack = mutableStateListOf<Route>(Route.Wave)
     var playerOpen by mutableStateOf(false)
 
+    /** The track the "track actions" sheet is open for, or null while it is closed. */
+    var trackMenuTarget by mutableStateOf<Track?>(null)
+
     /** The track the "add to playlist" sheet is open for, or null while it is closed. */
     var playlistTarget by mutableStateOf<Track?>(null)
 

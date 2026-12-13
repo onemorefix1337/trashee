@@ -257,6 +257,7 @@ private fun MainShell() {
                 exit = slideOutVertically(tween(220)) { it },
             ) { PlayerScreen() }
 
+            nav.trackMenuTarget?.let { TrackMenuSheet(it) { nav.trackMenuTarget = null } }
             nav.playlistTarget?.let { PlaylistPickerSheet(it) { nav.playlistTarget = null } }
             nav.shareTarget?.let { ShareSheet(it) { nav.shareTarget = null } }
 
