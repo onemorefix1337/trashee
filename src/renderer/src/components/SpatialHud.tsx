@@ -156,13 +156,13 @@ export default function SpatialHud({
     if (!open) return
     const requested = peekRequestedView()
     if (requested) {
-      setView(requested)
+      queueMicrotask(() => setView(requested))
     }
   }, [open])
 
   useEffect(() => {
     if (!open) return
-    setNow(new Date())
+    queueMicrotask(() => setNow(new Date()))
     const id = setInterval(() => setNow(new Date()), CLOCK_TICK_MS)
     return () => clearInterval(id)
   }, [open])
@@ -449,10 +449,7 @@ export default function SpatialHud({
             >
               <div className="hud-ambient-base" />
               {blurCover && (
-                <div
-                  className="hud-backdrop"
-                  style={{ backgroundImage: `url("${blurCover}")` }}
-                />
+                <div className="hud-backdrop" style={{ backgroundImage: `url("${blurCover}")` }} />
               )}
               <div className="hud-vignette" />
             </motion.div>
@@ -483,8 +480,15 @@ export default function SpatialHud({
                 key="top-clock"
                 className="hud-clock-wrap"
                 initial={overlay ? false : { opacity: 0, y: -44, scale: 0.84 }}
-                animate={closing ? { opacity: 0, y: -46, scale: 0.84 } : { opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -28, scale: 0.9, transition: { duration: 0.18, ease: 'easeOut' } }}
+                animate={
+                  closing ? { opacity: 0, y: -46, scale: 0.84 } : { opacity: 1, y: 0, scale: 1 }
+                }
+                exit={{
+                  opacity: 0,
+                  y: -28,
+                  scale: 0.9,
+                  transition: { duration: 0.18, ease: 'easeOut' }
+                }}
                 transition={closing ? EXIT_MOTION : SPRING_PANEL}
               >
                 <span className="hud-date">{date}</span>
@@ -609,7 +613,11 @@ export default function SpatialHud({
                   className="hud-rail-floating"
                   aria-label="Очередь"
                   style={{ transformPerspective: 1100, willChange: 'transform, opacity' }}
-                  initial={overlay ? false : { opacity: 0, x: -110, y: 24, rotateY: 36, rotateZ: -2, scale: 0.8 }}
+                  initial={
+                    overlay
+                      ? false
+                      : { opacity: 0, x: -110, y: 24, rotateY: 36, rotateZ: -2, scale: 0.8 }
+                  }
                   animate={
                     closing
                       ? { opacity: 0, x: -104, rotateY: 42, scale: 0.78 }
@@ -619,856 +627,50 @@ export default function SpatialHud({
                   whileHover={closing ? undefined : { rotateY: 3 }}
                   transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.02 }}
                 >
-              <div className="hud-queue-head">
-                {coverUrl(track ?? railList[0], '100x100') ? (
-                  <img src={coverUrl(track ?? railList[0], '100x100') ?? ''} alt="" />
-                ) : (
-                  <div className="hud-queue-head-fallback" />
-                )}
-                <div style={{ minWidth: 0 }}>
-                  <div className="hud-queue-head-title">
-                    {railUsingQueue ? 'Continue Playing' : 'Любимое'}
-                  </div>
-                  <div className="hud-queue-head-sub">
-                    {railUsingQueue
-                      ? wave
-                        ? 'Моя волна'
-                        : `${queue.length} в очереди`
-                      : account.login}
-                  </div>
-                </div>
-              </div>
-
-              <div className="hud-queue-list">
-                {railList.length === 0 ? (
-                  <motion.button
-                    type="button"
-                    className="hud-queue-item active"
-                    onClick={() => void startWave()}
-                    style={{ justifyContent: 'center', marginTop: 10 }}
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.97 }}
-                  >
-                    Запустить Мою волну
-                  </motion.button>
-                ) : (
-                  railList.slice(0, 26).map((item, i) => {
-                    const isActive = railUsingQueue ? i === index : track?.id === item.id
-                    const art = coverUrl(item, '100x100')
-                    return (
-                      <button
-                        type="button"
-                        key={`${item.id}-${i}`}
-                        className={`hud-queue-item${isActive ? ' active' : ''}`}
-                        onClick={() => {
-                          if (railUsingQueue) jumpTo(i)
-                          else playTracks(railList, i)
-                        }}
-                      >
-                        {art ? (
-                          <img src={art} alt="" loading="lazy" />
-                        ) : (
-                          <div className="hud-queue-head-fallback" />
-                        )}
-                        <div className="hud-queue-meta">
-                          <div className="hud-queue-title">{item.title}</div>
-                          <div className="hud-queue-artist">{artistNames(item)}</div>
-                        </div>
-                        {isActive && <HudEqBars active={playing} />}
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-            </motion.aside>
-
-            <section className="hud-center" data-hud-dismiss="true">
-              <motion.div
-                className="hud-glass hud-results-card"
-                style={{ transformPerspective: 1200, willChange: 'transform, opacity' }}
-                initial={overlay ? false : { opacity: 0, y: 38, rotateX: -11, scale: 0.84 }}
-                animate={
-                  closing
-                    ? { opacity: 0, y: -26, rotateX: 12, scale: 0.82 }
-                    : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
-                }
-                exit={{ opacity: 0, y: -18, rotateX: 8, scale: 0.88 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.04 }}
-              >
-                <div className="hud-glass-sheen" aria-hidden="true" />
-                <div className="hud-prismatic-rim" aria-hidden="true" />
-
-                <div className="hud-results-inner">
-                  <div className="hud-section-title">
-                    <span>
-                      {query.trim()
-                        ? 'Top Results'
-                        : browseTab === 'playlists'
-                          ? 'Плейлисты'
-                          : 'Любимые треки'}
-                    </span>
-                    {query.trim() ? (
-                      searching && <span className="hud-searching-tag">Поиск…</span>
+                  <div className="hud-queue-head">
+                    {coverUrl(track ?? railList[0], '100x100') ? (
+                      <img src={coverUrl(track ?? railList[0], '100x100') ?? ''} alt="" />
                     ) : (
-                      <div className="hud-mini-tabs">
-                        <button
-                          type="button"
-                          className={`hud-mini-tab${browseTab === 'liked' ? ' active' : ''}`}
-                          onClick={() => setBrowseTab('liked')}
-                        >
-                          Треки
-                        </button>
-                        <button
-                          type="button"
-                          className={`hud-mini-tab${browseTab === 'playlists' ? ' active' : ''}`}
-                          onClick={() => setBrowseTab('playlists')}
-                        >
-                          Плейлисты
-                        </button>
-                      </div>
+                      <div className="hud-queue-head-fallback" />
                     )}
-                  </div>
-
-                  {!query.trim() && browseTab === 'playlists' ? (
-                    playlists.length === 0 ? (
-                      <div className="hud-empty-note">Плейлисты пока не загружены</div>
-                    ) : (
-                      <div className="hud-grid">
-                        {playlists.slice(0, 6).map((pl) => {
-                          const art = pl.coverUri
-                            ? coverUrl({ coverUri: pl.coverUri }, '200x200')
-                            : null
-                          return (
-                            <button
-                              type="button"
-                              key={pl.key}
-                              className="hud-tile"
-                              onClick={() => playPlaylist(pl)}
-                              title={pl.title}
-                            >
-                              <div className="hud-tile-art">
-                                {art ? (
-                                  <img src={art} alt="" loading="lazy" />
-                                ) : (
-                                  <div className="hud-tile-placeholder">
-                                    <WaveIcon size={22} />
-                                  </div>
-                                )}
-                                <span className="hud-tile-play">
-                                  <PlayIcon size={14} />
-                                </span>
-                              </div>
-                              <div className="hud-tile-title">{pl.title}</div>
-                              <div className="hud-tile-sub">{pl.trackCount} треков</div>
-                            </button>
-                          )
-                        })}
+                    <div style={{ minWidth: 0 }}>
+                      <div className="hud-queue-head-title">
+                        {railUsingQueue ? 'Continue Playing' : 'Любимое'}
                       </div>
-                    )
-                  ) : displayedTracks.length === 0 ? (
-                    <div className="hud-empty-note">
-                      {query.trim()
-                        ? searching
-                          ? 'Ищем треки…'
-                          : 'Ничего не найдено'
-                        : 'Введите запрос ниже или запустите Мою волну'}
-                    </div>
-                  ) : (
-                    <div className="hud-grid">
-                      {displayedTracks.slice(0, 6).map((item, i) => {
-                        const art = coverUrl(item, '200x200')
-                        const active = track?.id === item.id
-                        return (
-                          <button
-                            type="button"
-                            key={item.id}
-                            className={`hud-tile${active ? ' active' : ''}`}
-                            onClick={() => playTracks(displayedTracks, i)}
-                            title={`${item.title} — ${artistNames(item)}`}
-                          >
-                            <div className="hud-tile-art">
-                              {art && <img src={art} alt="" loading="lazy" />}
-                              <span className="hud-tile-play">
-                                {active && playing ? <HudEqBars active /> : <PlayIcon size={14} />}
-                              </span>
-                            </div>
-                            <div className="hud-tile-title">{item.title}</div>
-                            <div className="hud-tile-sub">{artistNames(item)}</div>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {artists.length > 0 && (query.trim() || browseTab === 'liked') && (
-                  <div className="hud-results-inner">
-                    <div className="hud-section-title">
-                      <span>Artists</span>
-                    </div>
-                    <div className="hud-artists-row">
-                      {artists.map((artist) => (
-                        <button
-                          type="button"
-                          key={artist.id}
-                          className="hud-artist-chip"
-                          onClick={() => updateQuery(artist.name)}
-                          title={artist.name}
-                        >
-                          <div className="hud-artist-avatar">
-                            {artist.cover && <img src={artist.cover} alt="" loading="lazy" />}
-                          </div>
-                          <span className="hud-artist-name">{artist.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </motion.div>
-
-              <motion.div
-                className="hud-glass hud-search-pill"
-                style={{ willChange: 'transform, opacity' }}
-                initial={overlay ? false : { opacity: 0, y: 54, scaleX: 0.84, scaleY: 0.9 }}
-                animate={
-                  closing
-                    ? { opacity: 0, y: 56, scaleX: 0.86, scaleY: 0.9 }
-                    : { opacity: 1, y: 0, scaleX: 1, scaleY: 1 }
-                }
-                exit={{ opacity: 0, y: 28, scale: 0.9 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.07 }}
-              >
-                <SearchIcon size={16} />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={query}
-                  onChange={(ev) => updateQuery(ev.target.value)}
-                  onKeyDown={(ev) => {
-                    if (ev.key === 'Enter' && displayedTracks.length > 0) {
-                      ev.preventDefault()
-                      playTracks(displayedTracks, 0)
-                    }
-                  }}
-                  placeholder="Поиск треков и артистов…"
-                  aria-label="Поиск"
-                />
-                {query ? (
-                  <button
-                    type="button"
-                    className="hud-icon-btn"
-                    onClick={() => updateQuery('')}
-                    title="Очистить"
-                    aria-label="Очистить поиск"
-                  >
-                    ×
-                  </button>
-                ) : (
-                  <span className="hud-kbd-hint">Tab · Плеер</span>
-                )}
-              </motion.div>
-
-              <motion.div
-                className="hud-glass hud-dock"
-                style={{ transformPerspective: 1100, willChange: 'transform, opacity' }}
-                initial={overlay ? false : { opacity: 0, y: 72, rotateX: -12, scale: 0.86 }}
-                animate={
-                  closing
-                    ? { opacity: 0, y: 80, rotateX: 10, scale: 0.84 }
-                    : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
-                }
-                exit={{ opacity: 0, y: 36, scale: 0.9 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.1 }}
-              >
-                <HudSpectrum accentRgb={accentRgb} variant="dock" />
-
-                <div className="hud-dock-controls">
-                  <motion.button
-                    type="button"
-                    className={`hud-wave-orb${wave ? ' live' : ''}`}
-                    onClick={() => void startWave()}
-                    title="Моя волна"
-                    aria-label="Моя волна"
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.92 }}
-                  >
-                    <WaveIcon size={15} />
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    className="hud-icon-btn"
-                    onClick={() => void previous()}
-                    title="Предыдущий"
-                    aria-label="Предыдущий"
-                    whileTap={{ scale: 0.88 }}
-                  >
-                    <PrevIcon size={15} />
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    className="hud-icon-btn"
-                    onClick={toggle}
-                    title={playing ? 'Пауза' : 'Играть'}
-                    aria-label={playing ? 'Пауза' : 'Играть'}
-                    whileTap={{ scale: 0.88 }}
-                  >
-                    {playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />}
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    className="hud-icon-btn"
-                    onClick={() => void next(true)}
-                    title="Следующий"
-                    aria-label="Следующий"
-                    whileTap={{ scale: 0.88 }}
-                  >
-                    <NextIcon size={15} />
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    className={`hud-icon-btn${repeat !== 'off' ? ' active' : ''}`}
-                    onClick={cycleRepeat}
-                    title="Повтор"
-                    aria-label="Повтор"
-                    whileTap={{ scale: 0.88 }}
-                  >
-                    {repeat === 'one' ? <RepeatOneIcon size={15} /> : <RepeatIcon size={15} />}
-                  </motion.button>
-                </div>
-
-                <div className="hud-dock-track">
-                  <motion.button
-                    layoutId="hud-cover-morph"
-                    type="button"
-                    className="hud-dock-cover-btn"
-                    onClick={() => setView('stage')}
-                    transition={SPRING_MORPH}
-                    title="Открыть развёрнутый плеер (Tab)"
-                  >
-                    {coverUrl(track, '100x100') ? (
-                      <img src={coverUrl(track, '100x100') ?? ''} alt="" />
-                    ) : (
-                      <div className="hud-queue-head-fallback" style={{ width: 38, height: 38 }} />
-                    )}
-                  </motion.button>
-                  <div className="hud-dock-meta">
-                    <div className="hud-dock-title">{track ? track.title : 'Выберите трек'}</div>
-                    <div className="hud-dock-sub">
-                      <span>{track ? artistNames(track) : 'trashee Spatial HUD'}</span>
-                      <span className="hud-time-num">
-                        {track ? `${formatTime(position)} / ${formatTime(duration)}` : ''}
-                      </span>
-                    </div>
-                    <div
-                      className="hud-progress"
-                      onClick={handleScrub}
-                      role="slider"
-                      aria-label="Позиция"
-                      aria-valuemin={0}
-                      aria-valuemax={Math.round(duration || 0)}
-                      aria-valuenow={Math.round(position || 0)}
-                    >
-                      <div className="hud-progress-fill" style={{ width: `${progressPct}%` }} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="hud-dock-right">
-                  <motion.button
-                    type="button"
-                    className={`hud-icon-btn${isLiked ? ' liked' : ''}`}
-                    onClick={() => track && void toggleLike(track)}
-                    disabled={!track}
-                    title="Нравится"
-                    aria-label="Нравится"
-                    whileTap={{ scale: 0.85 }}
-                  >
-                    <HeartIcon size={15} filled={isLiked} />
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    className="hud-icon-btn"
-                    onClick={() => setView('ambient')}
-                    title="Огромный плеер на весь экран (F)"
-                    aria-label="Полноэкранный плеер"
-                    whileTap={{ scale: 0.88 }}
-                  >
-                    <MonitorScreenIcon size={15} />
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    className="hud-icon-btn"
-                    onClick={toggleMute}
-                    title="Громкость"
-                    aria-label="Громкость"
-                    whileTap={{ scale: 0.88 }}
-                  >
-                    <VolumeIcon size={15} />
-                  </motion.button>
-                  <input
-                    className="hud-vol-range"
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={volume}
-                    onChange={(ev) => setVolume(Number(ev.target.value))}
-                    aria-label="Громкость"
-                  />
-                </div>
-              </motion.div>
-            </section>
-          </motion.div>
-        ) : view === 'stage' ? (
-          <motion.div
-            key="hud-expanded-stage"
-            className="hud-expanded-wrap"
-            data-hud-dismiss="true"
-            style={{ transformPerspective: 1300, willChange: 'transform, opacity' }}
-            initial={overlay ? false : { opacity: 0, scale: 0.84, y: 36, rotateX: -8 }}
-            animate={
-              closing
-                ? { opacity: 0, scale: 0.82, y: 30, rotateX: 10 }
-                : { opacity: 1, scale: 1, y: 0, rotateX: 0 }
-            }
-            exit={{ opacity: 0, scale: 0.88, y: 20, rotateX: 6 }}
-            transition={closing ? EXIT_MOTION : SPRING_PANEL}
-          >
-            <div className="hud-expanded-panel">
-              <div className="hud-expanded-glow" aria-hidden="true" />
-              <div className="hud-glass-sheen" aria-hidden="true" />
-              <div className="hud-prismatic-rim" aria-hidden="true" />
-
-              <aside className="hud-expanded-left">
-                <div className="hud-stage-tabs" role="tablist">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={stageTab === 'upnext'}
-                    className={`hud-stage-tab${stageTab === 'upnext' ? ' active' : ''}`}
-                    onClick={() => setStageTab('upnext')}
-                  >
-                    UP NEXT
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={stageTab === 'liked'}
-                    className={`hud-stage-tab${stageTab === 'liked' ? ' active' : ''}`}
-                    onClick={() => setStageTab('liked')}
-                  >
-                    ЛЮБИМОЕ
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={stageTab === 'playlists'}
-                    className={`hud-stage-tab${stageTab === 'playlists' ? ' active' : ''}`}
-                    onClick={() => setStageTab('playlists')}
-                  >
-                    ПЛЕЙЛИСТЫ
-                  </button>
-                </div>
-
-                <div className="hud-expanded-list">
-                  {stageTab === 'playlists' ? (
-                    playlists.length === 0 ? (
-                      <div
-                        className="hud-empty-note"
-                        style={{ textAlign: 'center', marginTop: 40 }}
-                      >
-                        Нет плейлистов
-                      </div>
-                    ) : (
-                      playlists.map((pl) => {
-                        const art = pl.coverUri
-                          ? coverUrl({ coverUri: pl.coverUri }, '100x100')
-                          : null
-                        return (
-                          <button
-                            type="button"
-                            key={pl.key}
-                            className="hud-expanded-row"
-                            onClick={() => playPlaylist(pl)}
-                          >
-                            {art ? (
-                              <img src={art} alt="" loading="lazy" />
-                            ) : (
-                              <div className="hud-queue-head-fallback" />
-                            )}
-                            <div className="hud-queue-meta">
-                              <div className="hud-queue-title">{pl.title}</div>
-                              <div className="hud-queue-artist">{pl.trackCount} треков</div>
-                            </div>
-                          </button>
-                        )
-                      })
-                    )
-                  ) : stageList.length === 0 ? (
-                    <div className="hud-empty-note" style={{ textAlign: 'center', marginTop: 40 }}>
-                      Очередь пуста
-                    </div>
-                  ) : (
-                    stageList.slice(0, 30).map((item, i) => {
-                      const actualIdx =
-                        stageTab === 'upnext' && railUsingQueue && index >= 0 ? index + i : i
-                      const isActive =
-                        stageTab === 'upnext' && railUsingQueue
-                          ? actualIdx === index
-                          : track?.id === item.id
-                      const art = coverUrl(item, '100x100')
-                      return (
-                        <button
-                          type="button"
-                          key={`${item.id}-${i}`}
-                          className={`hud-expanded-row${isActive ? ' active' : ''}`}
-                          onClick={() => {
-                            if (stageTab === 'upnext' && railUsingQueue) jumpTo(actualIdx)
-                            else playTracks(stageList, i)
-                          }}
-                        >
-                          {art ? (
-                            <img src={art} alt="" loading="lazy" />
-                          ) : (
-                            <div className="hud-queue-head-fallback" />
-                          )}
-                          <div className="hud-queue-meta">
-                            <div className="hud-queue-title">{item.title}</div>
-                            <div className="hud-queue-artist">{artistNames(item)}</div>
-                          </div>
-                          {isActive && <HudEqBars active={playing} />}
-                        </button>
-                      )
-                    })
-                  )}
-                </div>
-              </aside>
-
-              <section className="hud-expanded-right">
-                <HudSpectrum accentRgb={accentRgb} variant="stage" />
-
-                <div className="hud-hero-body">
-                  <motion.div
-                    layoutId="hud-cover-morph"
-                    className={`hud-hero-art-wrap${playing ? ' playing' : ''}`}
-                    transition={SPRING_MORPH}
-                  >
-                    <div className="hud-hero-aura" aria-hidden="true" />
-                    {blurCover && (
-                      <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
-                    )}
-                    {heroCover ? (
-                      <img src={heroCover} alt="" className="hud-hero-art" />
-                    ) : (
-                      <div className="hud-hero-art hud-hero-art-empty">
-                        <WaveIcon size={44} />
-                      </div>
-                    )}
-                  </motion.div>
-
-                  <motion.div
-                    className="hud-hero-meta"
-                    initial={{ opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ ...SPRING_PANEL, delay: 0.08 }}
-                  >
-                    <h2 className="hud-hero-title">
-                      {track ? track.title : 'Нет активного трека'}
-                    </h2>
-                    <div className="hud-hero-artist">
-                      {track ? artistNames(track) : 'Нажмите Поиск или запустите Мою волну'}
-                    </div>
-                    <div className="hud-hero-source">
-                      <WaveIcon size={12} />
-                      <span>{wave ? 'Моя волна' : 'Яндекс Музыка'}</span>
-                    </div>
-                    <AnimatePresence mode="wait">
-                      {currentLyricWhisper && (
-                        <motion.div
-                          key={`${track?.id ?? 't'}-${activeLyricIdx}`}
-                          className="hud-lyric-whisper"
-                          initial={{ opacity: 0, y: 7 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -7 }}
-                          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                        >
-                          {currentLyricWhisper}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </motion.div>
-                </div>
-
-                <motion.div
-                  className="hud-hero-transport"
-                  initial={{ opacity: 0, y: 24 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ ...SPRING_PANEL, delay: 0.12 }}
-                >
-                  <div
-                    className="hud-hero-scrub"
-                    onClick={handleScrub}
-                    role="slider"
-                    aria-label="Перемотка"
-                    aria-valuemin={0}
-                    aria-valuemax={Math.round(duration || 0)}
-                    aria-valuenow={Math.round(position || 0)}
-                  >
-                    <div className="hud-hero-scrub-track">
-                      <div className="hud-hero-scrub-fill" style={{ width: `${progressPct}%` }}>
-                        <span className="hud-hero-scrub-thumb" />
+                      <div className="hud-queue-head-sub">
+                        {railUsingQueue
+                          ? wave
+                            ? 'Моя волна'
+                            : `${queue.length} в очереди`
+                          : account.login}
                       </div>
                     </div>
                   </div>
-                  <div className="hud-hero-times">
-                    <span>
-                      {formatTime(position)} / {formatTime(duration)}
-                    </span>
-                    <span>{formatTime(duration)}</span>
-                  </div>
 
-                  <div className="hud-hero-controls">
-                    <motion.button
-                      type="button"
-                      className={`hud-icon-btn${repeat !== 'off' ? ' active' : ''}`}
-                      onClick={cycleRepeat}
-                      title="Повтор"
-                      whileTap={{ scale: 0.88 }}
-                    >
-                      {repeat === 'one' ? <RepeatOneIcon size={16} /> : <RepeatIcon size={16} />}
-                    </motion.button>
-
-                    <div className="hud-hero-center-btns">
+                  <div className="hud-queue-list">
+                    {railList.length === 0 ? (
                       <motion.button
                         type="button"
-                        className={`hud-icon-btn${shuffle ? ' active' : ''}`}
-                        onClick={toggleShuffle}
-                        title="Перемешать"
-                        whileTap={{ scale: 0.88 }}
+                        className="hud-queue-item active"
+                        onClick={() => void startWave()}
+                        style={{ justifyContent: 'center', marginTop: 10 }}
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.97 }}
                       >
-                        <ShuffleIcon size={16} />
+                        Запустить Мою волну
                       </motion.button>
-                      <motion.button
-                        type="button"
-                        className="hud-icon-btn"
-                        onClick={() => void previous()}
-                        title="Предыдущий"
-                        whileTap={{ scale: 0.88 }}
-                      >
-                        <PrevIcon size={18} />
-                      </motion.button>
-                      <motion.button
-                        type="button"
-                        className="hud-play-orb"
-                        onClick={toggle}
-                        title={playing ? 'Пауза' : 'Играть'}
-                        whileHover={{ scale: 1.08 }}
-                        whileTap={{ scale: 0.92 }}
-                      >
-                        {playing ? <PauseIcon size={21} /> : <PlayIcon size={21} />}
-                      </motion.button>
-                      <motion.button
-                        type="button"
-                        className="hud-icon-btn"
-                        onClick={() => void next(true)}
-                        title="Следующий"
-                        whileTap={{ scale: 0.88 }}
-                      >
-                        <NextIcon size={18} />
-                      </motion.button>
-                      <motion.button
-                        type="button"
-                        className={`hud-icon-btn${isLiked ? ' liked' : ''}`}
-                        onClick={() => track && void toggleLike(track)}
-                        disabled={!track}
-                        title="Нравится"
-                        animate={isLiked ? { scale: [1, 1.25, 1] } : undefined}
-                        whileTap={{ scale: 0.85 }}
-                      >
-                        <HeartIcon size={17} filled={isLiked} />
-                      </motion.button>
-                      <motion.button
-                        type="button"
-                        className="hud-icon-btn"
-                        onClick={() => track && openPlaylistPicker(track)}
-                        disabled={!track}
-                        title="Добавить в плейлист"
-                        whileTap={{ scale: 0.85 }}
-                      >
-                        <PlusSquareIcon size={16} />
-                      </motion.button>
-                    </div>
-
-                    <div className="hud-hero-vol">
-                      <motion.button
-                        type="button"
-                        className="hud-icon-btn"
-                        onClick={toggleMute}
-                        title="Громкость"
-                        whileTap={{ scale: 0.88 }}
-                      >
-                        <VolumeIcon size={16} />
-                      </motion.button>
-                      <input
-                        className="hud-vol-range wide"
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.02}
-                        value={volume}
-                        onChange={(ev) => setVolume(Number(ev.target.value))}
-                        aria-label="Громкость"
-                      />
-                    </div>
-                  </div>
-                </motion.div>
-              </section>
-            </div>
-          </motion.div>
-        ) : (
-          /* Mode 3: Giant Fullscreen PC Player ("Весь экран") */
-          <motion.div
-            key="hud-ambient-screen"
-            className="hud-ambient-layout"
-            style={{ willChange: 'transform, opacity' }}
-            initial={overlay ? false : { opacity: 0 }}
-            animate={
-              closing
-                ? { opacity: 0, scale: 0.88, y: 22 }
-                : { opacity: 1, scale: 1, y: 0 }
-            }
-            exit={{ opacity: 0, scale: 0.94 }}
-            transition={closing ? EXIT_MOTION : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className="hud-ambient-main">
-              <div className="hud-ambient-left">
-                <motion.div
-                  layoutId="hud-cover-morph"
-                  className={`hud-ambient-art-wrap${playing ? ' playing' : ''}`}
-                  animate={closing ? { scale: 0.84, opacity: 0 } : { scale: 1, opacity: 1 }}
-                  transition={closing ? EXIT_MOTION : SPRING_MORPH}
-                >
-                  <motion.div
-                    className="hud-hero-aura ambient"
-                    aria-hidden="true"
-                    initial={{ scale: 0.68, opacity: 0.2 }}
-                    animate={closing ? { scale: 0.5, opacity: 0 } : { scale: 1, opacity: 0.7 }}
-                    transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                  />
-                  {blurCover && (
-                    <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
-                  )}
-                  {heroCover ? (
-                    <img src={heroCover} alt="" className="hud-ambient-art" />
-                  ) : (
-                    <div className="hud-ambient-art hud-hero-art-empty">
-                      <WaveIcon size={64} />
-                    </div>
-                  )}
-                </motion.div>
-              </div>
-
-              <motion.div
-                className="hud-ambient-right"
-                initial={{ opacity: 0, x: 40 }}
-                animate={closing ? { opacity: 0, x: 44 } : { opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 28 }}
-                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.04 }}
-              >
-                <div className="hud-ambient-header">
-                  <motion.div
-                    className="hud-ambient-badge"
-                    initial={{ opacity: 0, y: 14, scale: 0.9 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ ...SPRING_FAST, delay: 0.06 }}
-                  >
-                    <WaveIcon size={13} />
-                    <span>{wave ? 'Моя волна' : 'Яндекс Музыка'}</span>
-                  </motion.div>
-                  <motion.h1
-                    className="hud-ambient-title"
-                    initial={{ opacity: 0, y: 24 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ ...SPRING_PANEL, delay: 0.1 }}
-                  >
-                    {track ? track.title : 'trashee'}
-                  </motion.h1>
-                  <motion.div
-                    className="hud-ambient-artist"
-                    initial={{ opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ ...SPRING_PANEL, delay: 0.14 }}
-                  >
-                    {track ? artistNames(track) : 'Выберите трек или запустите волну'}
-                  </motion.div>
-                </div>
-
-                {syncedLines && syncedLines.length > 0 ? (
-                  <motion.div
-                    ref={lyricsViewportRef}
-                    className="hud-ambient-lyrics"
-                    aria-label="Текст песни"
-                    initial={{ opacity: 0, y: 24, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ ...SPRING_PANEL, delay: 0.18 }}
-                  >
-                    <div ref={lyricsTrackRef} className="hud-lyrics-track">
-                      {syncedLines.map((line, idx) => {
-                        const distance = activeLyricIdx < 0 ? idx : idx - activeLyricIdx
-                        const abs = Math.abs(distance)
-                        const isCur = idx === activeLyricIdx
-                        const opacity =
-                          activeLyricIdx < 0
-                            ? 0.45
-                            : isCur
-                              ? 1
-                              : distance === 1
-                                ? 0.62
-                                : abs === 1
-                                  ? 0.48
-                                  : abs === 2
-                                    ? 0.3
-                                    : 0.16
-                        return (
-                          <button
-                            type="button"
-                            key={`${idx}-${line.time}`}
-                            ref={(el) => {
-                              lyricLineRefs.current[idx] = el
-                            }}
-                            className={`hud-lyric-line${isCur ? ' current' : ''}${distance < 0 ? ' past' : ''}`}
-                            style={{ opacity }}
-                            onClick={() => seek(line.time)}
-                          >
-                            {line.text || '♪'}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    className="hud-ambient-upnext"
-                    initial={{ opacity: 0, y: 24, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ ...SPRING_PANEL, delay: 0.18 }}
-                  >
-                    <div className="hud-ambient-upnext-label">Далее в очереди</div>
-                    <div className="hud-ambient-upnext-list">
-                      {upNextList.slice(0, 5).map((item, i) => {
-                        const actualIdx = railUsingQueue && index >= 0 ? index + i : i
-                        const isActive = railUsingQueue
-                          ? actualIdx === index
-                          : track?.id === item.id
+                    ) : (
+                      railList.slice(0, 26).map((item, i) => {
+                        const isActive = railUsingQueue ? i === index : track?.id === item.id
                         const art = coverUrl(item, '100x100')
                         return (
                           <button
                             type="button"
                             key={`${item.id}-${i}`}
-                            className={`hud-ambient-row${isActive ? ' active' : ''}`}
+                            className={`hud-queue-item${isActive ? ' active' : ''}`}
                             onClick={() => {
-                              if (railUsingQueue) jumpTo(actualIdx)
-                              else playTracks(upNextList, i)
+                              if (railUsingQueue) jumpTo(i)
+                              else playTracks(railList, i)
                             }}
                           >
                             {art ? (
@@ -1483,141 +685,968 @@ export default function SpatialHud({
                             {isActive && <HudEqBars active={playing} />}
                           </button>
                         )
-                      })}
+                      })
+                    )}
+                  </div>
+                </motion.aside>
+
+                <section className="hud-center" data-hud-dismiss="true">
+                  <motion.div
+                    className="hud-glass hud-results-card"
+                    style={{ transformPerspective: 1200, willChange: 'transform, opacity' }}
+                    initial={overlay ? false : { opacity: 0, y: 38, rotateX: -11, scale: 0.84 }}
+                    animate={
+                      closing
+                        ? { opacity: 0, y: -26, rotateX: 12, scale: 0.82 }
+                        : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
+                    }
+                    exit={{ opacity: 0, y: -18, rotateX: 8, scale: 0.88 }}
+                    transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.04 }}
+                  >
+                    <div className="hud-glass-sheen" aria-hidden="true" />
+                    <div className="hud-prismatic-rim" aria-hidden="true" />
+
+                    <div className="hud-results-inner">
+                      <div className="hud-section-title">
+                        <span>
+                          {query.trim()
+                            ? 'Top Results'
+                            : browseTab === 'playlists'
+                              ? 'Плейлисты'
+                              : 'Любимые треки'}
+                        </span>
+                        {query.trim() ? (
+                          searching && <span className="hud-searching-tag">Поиск…</span>
+                        ) : (
+                          <div className="hud-mini-tabs">
+                            <button
+                              type="button"
+                              className={`hud-mini-tab${browseTab === 'liked' ? ' active' : ''}`}
+                              onClick={() => setBrowseTab('liked')}
+                            >
+                              Треки
+                            </button>
+                            <button
+                              type="button"
+                              className={`hud-mini-tab${browseTab === 'playlists' ? ' active' : ''}`}
+                              onClick={() => setBrowseTab('playlists')}
+                            >
+                              Плейлисты
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {!query.trim() && browseTab === 'playlists' ? (
+                        playlists.length === 0 ? (
+                          <div className="hud-empty-note">Плейлисты пока не загружены</div>
+                        ) : (
+                          <div className="hud-grid">
+                            {playlists.slice(0, 6).map((pl) => {
+                              const art = pl.coverUri
+                                ? coverUrl({ coverUri: pl.coverUri }, '200x200')
+                                : null
+                              return (
+                                <button
+                                  type="button"
+                                  key={pl.key}
+                                  className="hud-tile"
+                                  onClick={() => playPlaylist(pl)}
+                                  title={pl.title}
+                                >
+                                  <div className="hud-tile-art">
+                                    {art ? (
+                                      <img src={art} alt="" loading="lazy" />
+                                    ) : (
+                                      <div className="hud-tile-placeholder">
+                                        <WaveIcon size={22} />
+                                      </div>
+                                    )}
+                                    <span className="hud-tile-play">
+                                      <PlayIcon size={14} />
+                                    </span>
+                                  </div>
+                                  <div className="hud-tile-title">{pl.title}</div>
+                                  <div className="hud-tile-sub">{pl.trackCount} треков</div>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )
+                      ) : displayedTracks.length === 0 ? (
+                        <div className="hud-empty-note">
+                          {query.trim()
+                            ? searching
+                              ? 'Ищем треки…'
+                              : 'Ничего не найдено'
+                            : 'Введите запрос ниже или запустите Мою волну'}
+                        </div>
+                      ) : (
+                        <div className="hud-grid">
+                          {displayedTracks.slice(0, 6).map((item, i) => {
+                            const art = coverUrl(item, '200x200')
+                            const active = track?.id === item.id
+                            return (
+                              <button
+                                type="button"
+                                key={item.id}
+                                className={`hud-tile${active ? ' active' : ''}`}
+                                onClick={() => playTracks(displayedTracks, i)}
+                                title={`${item.title} — ${artistNames(item)}`}
+                              >
+                                <div className="hud-tile-art">
+                                  {art && <img src={art} alt="" loading="lazy" />}
+                                  <span className="hud-tile-play">
+                                    {active && playing ? (
+                                      <HudEqBars active />
+                                    ) : (
+                                      <PlayIcon size={14} />
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="hud-tile-title">{item.title}</div>
+                                <div className="hud-tile-sub">{artistNames(item)}</div>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {artists.length > 0 && (query.trim() || browseTab === 'liked') && (
+                      <div className="hud-results-inner">
+                        <div className="hud-section-title">
+                          <span>Artists</span>
+                        </div>
+                        <div className="hud-artists-row">
+                          {artists.map((artist) => (
+                            <button
+                              type="button"
+                              key={artist.id}
+                              className="hud-artist-chip"
+                              onClick={() => updateQuery(artist.name)}
+                              title={artist.name}
+                            >
+                              <div className="hud-artist-avatar">
+                                {artist.cover && <img src={artist.cover} alt="" loading="lazy" />}
+                              </div>
+                              <span className="hud-artist-name">{artist.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+
+                  <motion.div
+                    className="hud-glass hud-search-pill"
+                    style={{ willChange: 'transform, opacity' }}
+                    initial={overlay ? false : { opacity: 0, y: 54, scaleX: 0.84, scaleY: 0.9 }}
+                    animate={
+                      closing
+                        ? { opacity: 0, y: 56, scaleX: 0.86, scaleY: 0.9 }
+                        : { opacity: 1, y: 0, scaleX: 1, scaleY: 1 }
+                    }
+                    exit={{ opacity: 0, y: 28, scale: 0.9 }}
+                    transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.07 }}
+                  >
+                    <SearchIcon size={16} />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={query}
+                      onChange={(ev) => updateQuery(ev.target.value)}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' && displayedTracks.length > 0) {
+                          ev.preventDefault()
+                          playTracks(displayedTracks, 0)
+                        }
+                      }}
+                      placeholder="Поиск треков и артистов…"
+                      aria-label="Поиск"
+                    />
+                    {query ? (
+                      <button
+                        type="button"
+                        className="hud-icon-btn"
+                        onClick={() => updateQuery('')}
+                        title="Очистить"
+                        aria-label="Очистить поиск"
+                      >
+                        ×
+                      </button>
+                    ) : (
+                      <span className="hud-kbd-hint">Tab · Плеер</span>
+                    )}
+                  </motion.div>
+
+                  <motion.div
+                    className="hud-glass hud-dock"
+                    style={{ transformPerspective: 1100, willChange: 'transform, opacity' }}
+                    initial={overlay ? false : { opacity: 0, y: 72, rotateX: -12, scale: 0.86 }}
+                    animate={
+                      closing
+                        ? { opacity: 0, y: 80, rotateX: 10, scale: 0.84 }
+                        : { opacity: 1, y: 0, rotateX: 0, scale: 1 }
+                    }
+                    exit={{ opacity: 0, y: 36, scale: 0.9 }}
+                    transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.1 }}
+                  >
+                    <HudSpectrum accentRgb={accentRgb} variant="dock" />
+
+                    <div className="hud-dock-controls">
+                      <motion.button
+                        type="button"
+                        className={`hud-wave-orb${wave ? ' live' : ''}`}
+                        onClick={() => void startWave()}
+                        title="Моя волна"
+                        aria-label="Моя волна"
+                        whileHover={{ scale: 1.1 }}
+                        whileTap={{ scale: 0.92 }}
+                      >
+                        <WaveIcon size={15} />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        className="hud-icon-btn"
+                        onClick={() => void previous()}
+                        title="Предыдущий"
+                        aria-label="Предыдущий"
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        <PrevIcon size={15} />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        className="hud-icon-btn"
+                        onClick={toggle}
+                        title={playing ? 'Пауза' : 'Играть'}
+                        aria-label={playing ? 'Пауза' : 'Играть'}
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        {playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />}
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        className="hud-icon-btn"
+                        onClick={() => void next(true)}
+                        title="Следующий"
+                        aria-label="Следующий"
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        <NextIcon size={15} />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        className={`hud-icon-btn${repeat !== 'off' ? ' active' : ''}`}
+                        onClick={cycleRepeat}
+                        title="Повтор"
+                        aria-label="Повтор"
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        {repeat === 'one' ? <RepeatOneIcon size={15} /> : <RepeatIcon size={15} />}
+                      </motion.button>
+                    </div>
+
+                    <div className="hud-dock-track">
+                      <motion.button
+                        layoutId="hud-cover-morph"
+                        type="button"
+                        className="hud-dock-cover-btn"
+                        onClick={() => setView('stage')}
+                        transition={SPRING_MORPH}
+                        title="Открыть развёрнутый плеер (Tab)"
+                      >
+                        {coverUrl(track, '100x100') ? (
+                          <img src={coverUrl(track, '100x100') ?? ''} alt="" />
+                        ) : (
+                          <div
+                            className="hud-queue-head-fallback"
+                            style={{ width: 38, height: 38 }}
+                          />
+                        )}
+                      </motion.button>
+                      <div className="hud-dock-meta">
+                        <div className="hud-dock-title">
+                          {track ? track.title : 'Выберите трек'}
+                        </div>
+                        <div className="hud-dock-sub">
+                          <span>{track ? artistNames(track) : 'trashee Spatial HUD'}</span>
+                          <span className="hud-time-num">
+                            {track ? `${formatTime(position)} / ${formatTime(duration)}` : ''}
+                          </span>
+                        </div>
+                        <div
+                          className="hud-progress"
+                          onClick={handleScrub}
+                          role="slider"
+                          aria-label="Позиция"
+                          aria-valuemin={0}
+                          aria-valuemax={Math.round(duration || 0)}
+                          aria-valuenow={Math.round(position || 0)}
+                        >
+                          <div className="hud-progress-fill" style={{ width: `${progressPct}%` }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="hud-dock-right">
+                      <motion.button
+                        type="button"
+                        className={`hud-icon-btn${isLiked ? ' liked' : ''}`}
+                        onClick={() => track && void toggleLike(track)}
+                        disabled={!track}
+                        title="Нравится"
+                        aria-label="Нравится"
+                        whileTap={{ scale: 0.85 }}
+                      >
+                        <HeartIcon size={15} filled={isLiked} />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        className="hud-icon-btn"
+                        onClick={() => setView('ambient')}
+                        title="Огромный плеер на весь экран (F)"
+                        aria-label="Полноэкранный плеер"
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        <MonitorScreenIcon size={15} />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        className="hud-icon-btn"
+                        onClick={toggleMute}
+                        title="Громкость"
+                        aria-label="Громкость"
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        <VolumeIcon size={15} />
+                      </motion.button>
+                      <input
+                        className="hud-vol-range"
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        value={volume}
+                        onChange={(ev) => setVolume(Number(ev.target.value))}
+                        aria-label="Громкость"
+                      />
                     </div>
                   </motion.div>
-                )}
+                </section>
               </motion.div>
-            </div>
+            ) : view === 'stage' ? (
+              <motion.div
+                key="hud-expanded-stage"
+                className="hud-expanded-wrap"
+                data-hud-dismiss="true"
+                style={{ transformPerspective: 1300, willChange: 'transform, opacity' }}
+                initial={overlay ? false : { opacity: 0, scale: 0.84, y: 36, rotateX: -8 }}
+                animate={
+                  closing
+                    ? { opacity: 0, scale: 0.82, y: 30, rotateX: 10 }
+                    : { opacity: 1, scale: 1, y: 0, rotateX: 0 }
+                }
+                exit={{ opacity: 0, scale: 0.88, y: 20, rotateX: 6 }}
+                transition={closing ? EXIT_MOTION : SPRING_PANEL}
+              >
+                <div className="hud-expanded-panel">
+                  <div className="hud-expanded-glow" aria-hidden="true" />
+                  <div className="hud-glass-sheen" aria-hidden="true" />
+                  <div className="hud-prismatic-rim" aria-hidden="true" />
 
-            <motion.footer
-              className="hud-ambient-footer"
-              initial={{ opacity: 0, y: 58, scale: 0.94 }}
-              animate={closing ? { opacity: 0, y: 68, scale: 0.92 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 40, scale: 0.95 }}
-              transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.14 }}
-            >
-              <HudSpectrum accentRgb={accentRgb} variant="fullscreen" />
+                  <aside className="hud-expanded-left">
+                    <div className="hud-stage-tabs" role="tablist">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={stageTab === 'upnext'}
+                        className={`hud-stage-tab${stageTab === 'upnext' ? ' active' : ''}`}
+                        onClick={() => setStageTab('upnext')}
+                      >
+                        UP NEXT
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={stageTab === 'liked'}
+                        className={`hud-stage-tab${stageTab === 'liked' ? ' active' : ''}`}
+                        onClick={() => setStageTab('liked')}
+                      >
+                        ЛЮБИМОЕ
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={stageTab === 'playlists'}
+                        className={`hud-stage-tab${stageTab === 'playlists' ? ' active' : ''}`}
+                        onClick={() => setStageTab('playlists')}
+                      >
+                        ПЛЕЙЛИСТЫ
+                      </button>
+                    </div>
 
-              <div className="hud-ambient-transport">
-                <div
-                  className="hud-hero-scrub"
-                  onClick={handleScrub}
-                  role="slider"
-                  aria-label="Перемотка"
-                  aria-valuemin={0}
-                  aria-valuemax={Math.round(duration || 0)}
-                  aria-valuenow={Math.round(position || 0)}
+                    <div className="hud-expanded-list">
+                      {stageTab === 'playlists' ? (
+                        playlists.length === 0 ? (
+                          <div
+                            className="hud-empty-note"
+                            style={{ textAlign: 'center', marginTop: 40 }}
+                          >
+                            Нет плейлистов
+                          </div>
+                        ) : (
+                          playlists.map((pl) => {
+                            const art = pl.coverUri
+                              ? coverUrl({ coverUri: pl.coverUri }, '100x100')
+                              : null
+                            return (
+                              <button
+                                type="button"
+                                key={pl.key}
+                                className="hud-expanded-row"
+                                onClick={() => playPlaylist(pl)}
+                              >
+                                {art ? (
+                                  <img src={art} alt="" loading="lazy" />
+                                ) : (
+                                  <div className="hud-queue-head-fallback" />
+                                )}
+                                <div className="hud-queue-meta">
+                                  <div className="hud-queue-title">{pl.title}</div>
+                                  <div className="hud-queue-artist">{pl.trackCount} треков</div>
+                                </div>
+                              </button>
+                            )
+                          })
+                        )
+                      ) : stageList.length === 0 ? (
+                        <div
+                          className="hud-empty-note"
+                          style={{ textAlign: 'center', marginTop: 40 }}
+                        >
+                          Очередь пуста
+                        </div>
+                      ) : (
+                        stageList.slice(0, 30).map((item, i) => {
+                          const actualIdx =
+                            stageTab === 'upnext' && railUsingQueue && index >= 0 ? index + i : i
+                          const isActive =
+                            stageTab === 'upnext' && railUsingQueue
+                              ? actualIdx === index
+                              : track?.id === item.id
+                          const art = coverUrl(item, '100x100')
+                          return (
+                            <button
+                              type="button"
+                              key={`${item.id}-${i}`}
+                              className={`hud-expanded-row${isActive ? ' active' : ''}`}
+                              onClick={() => {
+                                if (stageTab === 'upnext' && railUsingQueue) jumpTo(actualIdx)
+                                else playTracks(stageList, i)
+                              }}
+                            >
+                              {art ? (
+                                <img src={art} alt="" loading="lazy" />
+                              ) : (
+                                <div className="hud-queue-head-fallback" />
+                              )}
+                              <div className="hud-queue-meta">
+                                <div className="hud-queue-title">{item.title}</div>
+                                <div className="hud-queue-artist">{artistNames(item)}</div>
+                              </div>
+                              {isActive && <HudEqBars active={playing} />}
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+                  </aside>
+
+                  <section className="hud-expanded-right">
+                    <HudSpectrum accentRgb={accentRgb} variant="stage" />
+
+                    <div className="hud-hero-body">
+                      <motion.div
+                        layoutId="hud-cover-morph"
+                        className={`hud-hero-art-wrap${playing ? ' playing' : ''}`}
+                        transition={SPRING_MORPH}
+                      >
+                        <div className="hud-hero-aura" aria-hidden="true" />
+                        {blurCover && (
+                          <img
+                            src={blurCover}
+                            alt=""
+                            className="hud-cover-echo"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {heroCover ? (
+                          <img src={heroCover} alt="" className="hud-hero-art" />
+                        ) : (
+                          <div className="hud-hero-art hud-hero-art-empty">
+                            <WaveIcon size={44} />
+                          </div>
+                        )}
+                      </motion.div>
+
+                      <motion.div
+                        className="hud-hero-meta"
+                        initial={{ opacity: 0, y: 18 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ ...SPRING_PANEL, delay: 0.08 }}
+                      >
+                        <h2 className="hud-hero-title">
+                          {track ? track.title : 'Нет активного трека'}
+                        </h2>
+                        <div className="hud-hero-artist">
+                          {track ? artistNames(track) : 'Нажмите Поиск или запустите Мою волну'}
+                        </div>
+                        <div className="hud-hero-source">
+                          <WaveIcon size={12} />
+                          <span>{wave ? 'Моя волна' : 'Яндекс Музыка'}</span>
+                        </div>
+                        <AnimatePresence mode="wait">
+                          {currentLyricWhisper && (
+                            <motion.div
+                              key={`${track?.id ?? 't'}-${activeLyricIdx}`}
+                              className="hud-lyric-whisper"
+                              initial={{ opacity: 0, y: 7 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -7 }}
+                              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                            >
+                              {currentLyricWhisper}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </motion.div>
+                    </div>
+
+                    <motion.div
+                      className="hud-hero-transport"
+                      initial={{ opacity: 0, y: 24 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ ...SPRING_PANEL, delay: 0.12 }}
+                    >
+                      <div
+                        className="hud-hero-scrub"
+                        onClick={handleScrub}
+                        role="slider"
+                        aria-label="Перемотка"
+                        aria-valuemin={0}
+                        aria-valuemax={Math.round(duration || 0)}
+                        aria-valuenow={Math.round(position || 0)}
+                      >
+                        <div className="hud-hero-scrub-track">
+                          <div className="hud-hero-scrub-fill" style={{ width: `${progressPct}%` }}>
+                            <span className="hud-hero-scrub-thumb" />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="hud-hero-times">
+                        <span>
+                          {formatTime(position)} / {formatTime(duration)}
+                        </span>
+                        <span>{formatTime(duration)}</span>
+                      </div>
+
+                      <div className="hud-hero-controls">
+                        <motion.button
+                          type="button"
+                          className={`hud-icon-btn${repeat !== 'off' ? ' active' : ''}`}
+                          onClick={cycleRepeat}
+                          title="Повтор"
+                          whileTap={{ scale: 0.88 }}
+                        >
+                          {repeat === 'one' ? (
+                            <RepeatOneIcon size={16} />
+                          ) : (
+                            <RepeatIcon size={16} />
+                          )}
+                        </motion.button>
+
+                        <div className="hud-hero-center-btns">
+                          <motion.button
+                            type="button"
+                            className={`hud-icon-btn${shuffle ? ' active' : ''}`}
+                            onClick={toggleShuffle}
+                            title="Перемешать"
+                            whileTap={{ scale: 0.88 }}
+                          >
+                            <ShuffleIcon size={16} />
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            className="hud-icon-btn"
+                            onClick={() => void previous()}
+                            title="Предыдущий"
+                            whileTap={{ scale: 0.88 }}
+                          >
+                            <PrevIcon size={18} />
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            className="hud-play-orb"
+                            onClick={toggle}
+                            title={playing ? 'Пауза' : 'Играть'}
+                            whileHover={{ scale: 1.08 }}
+                            whileTap={{ scale: 0.92 }}
+                          >
+                            {playing ? <PauseIcon size={21} /> : <PlayIcon size={21} />}
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            className="hud-icon-btn"
+                            onClick={() => void next(true)}
+                            title="Следующий"
+                            whileTap={{ scale: 0.88 }}
+                          >
+                            <NextIcon size={18} />
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            className={`hud-icon-btn${isLiked ? ' liked' : ''}`}
+                            onClick={() => track && void toggleLike(track)}
+                            disabled={!track}
+                            title="Нравится"
+                            animate={isLiked ? { scale: [1, 1.25, 1] } : undefined}
+                            whileTap={{ scale: 0.85 }}
+                          >
+                            <HeartIcon size={17} filled={isLiked} />
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            className="hud-icon-btn"
+                            onClick={() => track && openPlaylistPicker(track)}
+                            disabled={!track}
+                            title="Добавить в плейлист"
+                            whileTap={{ scale: 0.85 }}
+                          >
+                            <PlusSquareIcon size={16} />
+                          </motion.button>
+                        </div>
+
+                        <div className="hud-hero-vol">
+                          <motion.button
+                            type="button"
+                            className="hud-icon-btn"
+                            onClick={toggleMute}
+                            title="Громкость"
+                            whileTap={{ scale: 0.88 }}
+                          >
+                            <VolumeIcon size={16} />
+                          </motion.button>
+                          <input
+                            className="hud-vol-range wide"
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={volume}
+                            onChange={(ev) => setVolume(Number(ev.target.value))}
+                            aria-label="Громкость"
+                          />
+                        </div>
+                      </div>
+                    </motion.div>
+                  </section>
+                </div>
+              </motion.div>
+            ) : (
+              /* Mode 3: Giant Fullscreen PC Player ("Весь экран") */
+              <motion.div
+                key="hud-ambient-screen"
+                className="hud-ambient-layout"
+                style={{ willChange: 'transform, opacity' }}
+                initial={overlay ? false : { opacity: 0 }}
+                animate={
+                  closing ? { opacity: 0, scale: 0.88, y: 22 } : { opacity: 1, scale: 1, y: 0 }
+                }
+                exit={{ opacity: 0, scale: 0.94 }}
+                transition={closing ? EXIT_MOTION : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <div className="hud-ambient-main">
+                  <div className="hud-ambient-left">
+                    <motion.div
+                      layoutId="hud-cover-morph"
+                      className={`hud-ambient-art-wrap${playing ? ' playing' : ''}`}
+                      animate={closing ? { scale: 0.84, opacity: 0 } : { scale: 1, opacity: 1 }}
+                      transition={closing ? EXIT_MOTION : SPRING_MORPH}
+                    >
+                      <motion.div
+                        className="hud-hero-aura ambient"
+                        aria-hidden="true"
+                        initial={{ scale: 0.68, opacity: 0.2 }}
+                        animate={closing ? { scale: 0.5, opacity: 0 } : { scale: 1, opacity: 0.7 }}
+                        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                      />
+                      {blurCover && (
+                        <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
+                      )}
+                      {heroCover ? (
+                        <img src={heroCover} alt="" className="hud-ambient-art" />
+                      ) : (
+                        <div className="hud-ambient-art hud-hero-art-empty">
+                          <WaveIcon size={64} />
+                        </div>
+                      )}
+                    </motion.div>
+                  </div>
+
+                  <motion.div
+                    className="hud-ambient-right"
+                    initial={{ opacity: 0, x: 40 }}
+                    animate={closing ? { opacity: 0, x: 44 } : { opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 28 }}
+                    transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.04 }}
+                  >
+                    <div className="hud-ambient-header">
+                      <motion.div
+                        className="hud-ambient-badge"
+                        initial={{ opacity: 0, y: 14, scale: 0.9 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ ...SPRING_FAST, delay: 0.06 }}
+                      >
+                        <WaveIcon size={13} />
+                        <span>{wave ? 'Моя волна' : 'Яндекс Музыка'}</span>
+                      </motion.div>
+                      <motion.h1
+                        className="hud-ambient-title"
+                        initial={{ opacity: 0, y: 24 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ ...SPRING_PANEL, delay: 0.1 }}
+                      >
+                        {track ? track.title : 'trashee'}
+                      </motion.h1>
+                      <motion.div
+                        className="hud-ambient-artist"
+                        initial={{ opacity: 0, y: 18 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ ...SPRING_PANEL, delay: 0.14 }}
+                      >
+                        {track ? artistNames(track) : 'Выберите трек или запустите волну'}
+                      </motion.div>
+                    </div>
+
+                    {syncedLines && syncedLines.length > 0 ? (
+                      <motion.div
+                        ref={lyricsViewportRef}
+                        className="hud-ambient-lyrics"
+                        aria-label="Текст песни"
+                        initial={{ opacity: 0, y: 24, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ ...SPRING_PANEL, delay: 0.18 }}
+                      >
+                        <div ref={lyricsTrackRef} className="hud-lyrics-track">
+                          {syncedLines.map((line, idx) => {
+                            const distance = activeLyricIdx < 0 ? idx : idx - activeLyricIdx
+                            const abs = Math.abs(distance)
+                            const isCur = idx === activeLyricIdx
+                            const opacity =
+                              activeLyricIdx < 0
+                                ? 0.45
+                                : isCur
+                                  ? 1
+                                  : distance === 1
+                                    ? 0.62
+                                    : abs === 1
+                                      ? 0.48
+                                      : abs === 2
+                                        ? 0.3
+                                        : 0.16
+                            return (
+                              <button
+                                type="button"
+                                key={`${idx}-${line.time}`}
+                                ref={(el) => {
+                                  lyricLineRefs.current[idx] = el
+                                }}
+                                className={`hud-lyric-line${isCur ? ' current' : ''}${distance < 0 ? ' past' : ''}`}
+                                style={{ opacity }}
+                                onClick={() => seek(line.time)}
+                              >
+                                {line.text || '♪'}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        className="hud-ambient-upnext"
+                        initial={{ opacity: 0, y: 24, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ ...SPRING_PANEL, delay: 0.18 }}
+                      >
+                        <div className="hud-ambient-upnext-label">Далее в очереди</div>
+                        <div className="hud-ambient-upnext-list">
+                          {upNextList.slice(0, 5).map((item, i) => {
+                            const actualIdx = railUsingQueue && index >= 0 ? index + i : i
+                            const isActive = railUsingQueue
+                              ? actualIdx === index
+                              : track?.id === item.id
+                            const art = coverUrl(item, '100x100')
+                            return (
+                              <button
+                                type="button"
+                                key={`${item.id}-${i}`}
+                                className={`hud-ambient-row${isActive ? ' active' : ''}`}
+                                onClick={() => {
+                                  if (railUsingQueue) jumpTo(actualIdx)
+                                  else playTracks(upNextList, i)
+                                }}
+                              >
+                                {art ? (
+                                  <img src={art} alt="" loading="lazy" />
+                                ) : (
+                                  <div className="hud-queue-head-fallback" />
+                                )}
+                                <div className="hud-queue-meta">
+                                  <div className="hud-queue-title">{item.title}</div>
+                                  <div className="hud-queue-artist">{artistNames(item)}</div>
+                                </div>
+                                {isActive && <HudEqBars active={playing} />}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </motion.div>
+                </div>
+
+                <motion.footer
+                  className="hud-ambient-footer"
+                  initial={{ opacity: 0, y: 58, scale: 0.94 }}
+                  animate={
+                    closing ? { opacity: 0, y: 68, scale: 0.92 } : { opacity: 1, y: 0, scale: 1 }
+                  }
+                  exit={{ opacity: 0, y: 40, scale: 0.95 }}
+                  transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.14 }}
                 >
-                  <div className="hud-hero-scrub-track">
-                    <div className="hud-hero-scrub-fill" style={{ width: `${progressPct}%` }}>
-                      <span className="hud-hero-scrub-thumb" />
+                  <HudSpectrum accentRgb={accentRgb} variant="fullscreen" />
+
+                  <div className="hud-ambient-transport">
+                    <div
+                      className="hud-hero-scrub"
+                      onClick={handleScrub}
+                      role="slider"
+                      aria-label="Перемотка"
+                      aria-valuemin={0}
+                      aria-valuemax={Math.round(duration || 0)}
+                      aria-valuenow={Math.round(position || 0)}
+                    >
+                      <div className="hud-hero-scrub-track">
+                        <div className="hud-hero-scrub-fill" style={{ width: `${progressPct}%` }}>
+                          <span className="hud-hero-scrub-thumb" />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="hud-hero-times">
+                      <span>{formatTime(position)}</span>
+                      <span>{formatTime(duration)}</span>
+                    </div>
+
+                    <div className="hud-hero-controls">
+                      <motion.button
+                        type="button"
+                        className={`hud-icon-btn${repeat !== 'off' ? ' active' : ''}`}
+                        onClick={cycleRepeat}
+                        title="Повтор"
+                        whileTap={{ scale: 0.88 }}
+                      >
+                        {repeat === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} />}
+                      </motion.button>
+
+                      <div className="hud-hero-center-btns">
+                        <motion.button
+                          type="button"
+                          className={`hud-icon-btn${shuffle ? ' active' : ''}`}
+                          onClick={toggleShuffle}
+                          title="Перемешать"
+                          whileTap={{ scale: 0.88 }}
+                        >
+                          <ShuffleIcon size={18} />
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          className="hud-icon-btn"
+                          onClick={() => void previous()}
+                          title="Предыдущий"
+                          whileTap={{ scale: 0.88 }}
+                        >
+                          <PrevIcon size={21} />
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          className="hud-play-orb large"
+                          onClick={toggle}
+                          title={playing ? 'Пауза' : 'Играть'}
+                          whileHover={{ scale: 1.07 }}
+                          whileTap={{ scale: 0.92 }}
+                        >
+                          {playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          className="hud-icon-btn"
+                          onClick={() => void next(true)}
+                          title="Следующий"
+                          whileTap={{ scale: 0.88 }}
+                        >
+                          <NextIcon size={21} />
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          className={`hud-icon-btn${isLiked ? ' liked' : ''}`}
+                          onClick={() => track && void toggleLike(track)}
+                          disabled={!track}
+                          title="Нравится"
+                          animate={isLiked ? { scale: [1, 1.25, 1] } : undefined}
+                          whileTap={{ scale: 0.85 }}
+                        >
+                          <HeartIcon size={19} filled={isLiked} />
+                        </motion.button>
+                        <motion.button
+                          type="button"
+                          className="hud-icon-btn"
+                          onClick={() => track && openPlaylistPicker(track)}
+                          disabled={!track}
+                          title="Добавить в плейлист"
+                          whileTap={{ scale: 0.85 }}
+                        >
+                          <PlusSquareIcon size={18} />
+                        </motion.button>
+                      </div>
+
+                      <div className="hud-hero-vol">
+                        <motion.button
+                          type="button"
+                          className="hud-icon-btn"
+                          onClick={toggleMute}
+                          title="Громкость"
+                          whileTap={{ scale: 0.88 }}
+                        >
+                          <VolumeIcon size={18} />
+                        </motion.button>
+                        <input
+                          className="hud-vol-range wide"
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.02}
+                          value={volume}
+                          onChange={(ev) => setVolume(Number(ev.target.value))}
+                          aria-label="Громкость"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="hud-hero-times">
-                  <span>{formatTime(position)}</span>
-                  <span>{formatTime(duration)}</span>
-                </div>
-
-                <div className="hud-hero-controls">
-                  <motion.button
-                    type="button"
-                    className={`hud-icon-btn${repeat !== 'off' ? ' active' : ''}`}
-                    onClick={cycleRepeat}
-                    title="Повтор"
-                    whileTap={{ scale: 0.88 }}
-                  >
-                    {repeat === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} />}
-                  </motion.button>
-
-                  <div className="hud-hero-center-btns">
-                    <motion.button
-                      type="button"
-                      className={`hud-icon-btn${shuffle ? ' active' : ''}`}
-                      onClick={toggleShuffle}
-                      title="Перемешать"
-                      whileTap={{ scale: 0.88 }}
-                    >
-                      <ShuffleIcon size={18} />
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      className="hud-icon-btn"
-                      onClick={() => void previous()}
-                      title="Предыдущий"
-                      whileTap={{ scale: 0.88 }}
-                    >
-                      <PrevIcon size={21} />
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      className="hud-play-orb large"
-                      onClick={toggle}
-                      title={playing ? 'Пауза' : 'Играть'}
-                      whileHover={{ scale: 1.07 }}
-                      whileTap={{ scale: 0.92 }}
-                    >
-                      {playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      className="hud-icon-btn"
-                      onClick={() => void next(true)}
-                      title="Следующий"
-                      whileTap={{ scale: 0.88 }}
-                    >
-                      <NextIcon size={21} />
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      className={`hud-icon-btn${isLiked ? ' liked' : ''}`}
-                      onClick={() => track && void toggleLike(track)}
-                      disabled={!track}
-                      title="Нравится"
-                      animate={isLiked ? { scale: [1, 1.25, 1] } : undefined}
-                      whileTap={{ scale: 0.85 }}
-                    >
-                      <HeartIcon size={19} filled={isLiked} />
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      className="hud-icon-btn"
-                      onClick={() => track && openPlaylistPicker(track)}
-                      disabled={!track}
-                      title="Добавить в плейлист"
-                      whileTap={{ scale: 0.85 }}
-                    >
-                      <PlusSquareIcon size={18} />
-                    </motion.button>
-                  </div>
-
-                  <div className="hud-hero-vol">
-                    <motion.button
-                      type="button"
-                      className="hud-icon-btn"
-                      onClick={toggleMute}
-                      title="Громкость"
-                      whileTap={{ scale: 0.88 }}
-                    >
-                      <VolumeIcon size={18} />
-                    </motion.button>
-                    <input
-                      className="hud-vol-range wide"
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      value={volume}
-                      onChange={(ev) => setVolume(Number(ev.target.value))}
-                      aria-label="Громкость"
-                    />
-                  </div>
-                </div>
-              </div>
-            </motion.footer>
-          </motion.div>
-        )}
+                </motion.footer>
+              </motion.div>
+            )}
           </AnimatePresence>
         </div>
       </div>
