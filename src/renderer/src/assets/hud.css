@@ -31,10 +31,14 @@ html[data-hud='true'] #root {
 
 .hud-root.hud-overlay {
   background: transparent !important;
-  padding: 22px 32px 26px;
+  padding:
+    max(22px, calc(var(--hud-safe-top, 0px) + 12px))
+    max(32px, calc(var(--hud-safe-right, 0px) + 24px))
+    max(26px, calc(var(--hud-safe-bottom, 0px) + 22px))
+    max(32px, calc(var(--hud-safe-left, 0px) + 24px));
 }
 
-html[data-platform='darwin'] .hud-root {
+html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   padding-top: 38px;
 }
 
@@ -1409,7 +1413,7 @@ html[data-platform='darwin'] .hud-root {
 
 .hud-ambient-art-wrap {
   position: relative;
-  width: clamp(250px, 41vh, 420px);
+  width: clamp(220px, 37vh, 410px);
   aspect-ratio: 1;
 }
 
@@ -1590,8 +1594,8 @@ html[data-platform='darwin'] .hud-root {
 .hud-ambient-footer {
   position: relative;
   width: 100%;
-  padding-top: 26px;
-  padding-bottom: 6px;
+  padding-top: 18px;
+  padding-bottom: 4px;
   transition: opacity 0.45s ease;
 }
 

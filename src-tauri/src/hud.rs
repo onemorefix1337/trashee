@@ -67,18 +67,62 @@ fn monitor_logical_bounds(app: &AppHandle) -> (f64, f64, f64, f64) {
     (0.0, 0.0, 1920.0, 1080.0)
 }
 
+#[cfg(target_os = "macos")]
+fn monitor_safe_insets(app: &AppHandle) -> (f64, f64, f64, f64) {
+    if let Ok(Some(mon)) = app.primary_monitor() {
+        let sf = mon.scale_factor().max(1.0);
+        let pos = mon.position();
+        let size = mon.size();
+        let wa = mon.work_area();
+        let top = ((wa.position.y - pos.y).max(0) as f64) / sf;
+        let left = ((wa.position.x - pos.x).max(0) as f64) / sf;
+        let right = (((pos.x + size.width as i32) - (wa.position.x + wa.size.width as i32))
+            .max(0) as f64)
+            / sf;
+        let bottom = (((pos.y + size.height as i32) - (wa.position.y + wa.size.height as i32))
+            .max(0) as f64)
+            / sf;
+        return (top, right, bottom, left);
+    }
+    (0.0, 0.0, 0.0, 0.0)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn monitor_safe_insets(_app: &AppHandle) -> (f64, f64, f64, f64) {
+    (0.0, 0.0, 0.0, 0.0)
+}
+
+fn hud_safe_insets_script(app: &AppHandle) -> String {
+    let (top, right, bottom, left) = monitor_safe_insets(app);
+    format!(
+        "(function(){{\
+           var apply = function(){{\
+             var r = document.documentElement;\
+             if (!r) return;\
+             r.style.setProperty('--hud-safe-top', '{top:.1}px');\
+             r.style.setProperty('--hud-safe-right', '{right:.1}px');\
+             r.style.setProperty('--hud-safe-bottom', '{bottom:.1}px');\
+             r.style.setProperty('--hud-safe-left', '{left:.1}px');\
+           }};\
+           apply();\
+           if (!document.documentElement) document.addEventListener('DOMContentLoaded', apply, {{ once: true }});\
+         }})();"
+    )
+}
+
 pub fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
     if let Some(win) = app.get_webview_window(HUD_WINDOW_LABEL) {
         return Some((win, false));
     }
 
     let (x, y, w, h) = monitor_logical_bounds(app);
+    let init_script = format!("window.__TRASHEE_HUD__ = true; {}", hud_safe_insets_script(app));
     let builder = WebviewWindowBuilder::new(
         app,
         HUD_WINDOW_LABEL,
         WebviewUrl::App("index.html".into()),
     )
-    .initialization_script("window.__TRASHEE_HUD__ = true;")
+    .initialization_script(&init_script)
     .title("trashee HUD")
     .decorations(false)
     .transparent(true)
@@ -109,6 +153,7 @@ pub fn show_hud(app: &AppHandle) {
     let (x, y, w, h) = monitor_logical_bounds(app);
     let _ = win.set_position(LogicalPosition::new(x, y));
     let _ = win.set_size(LogicalSize::new(w, h));
+    let _ = win.eval(&hud_safe_insets_script(app));
     let _ = win.show();
     let _ = win.set_focus();
     if !just_created {
@@ -118,6 +163,7 @@ pub fn show_hud(app: &AppHandle) {
 
 pub fn mark_hud_ready(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(HUD_WINDOW_LABEL) {
+        let _ = win.eval(&hud_safe_insets_script(app));
         let _ = win.show();
         let _ = win.set_focus();
         let _ = app.emit_to(HUD_WINDOW_LABEL, "hud:open", ());
