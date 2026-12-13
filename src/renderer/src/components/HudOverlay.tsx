@@ -8,13 +8,20 @@ import SpatialHud from './SpatialHud'
 import ToastHost from './ToastHost'
 
 const FALLBACK_ACCOUNT: Account = { uid: 0, login: 'trashee', hasPlus: false }
+const EXIT_DURATION_MS = 350
 
 export default function HudOverlay(): JSX.Element {
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
   const [visible, setVisible] = useState(true)
+  const [closing, setClosing] = useState(false)
   const [openSeq, setOpenSeq] = useState(1)
   const [hotkey, setHotkey] = useState('Alt+Space')
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const visibleRef = useRef(true)
+
+  useEffect(() => {
+    visibleRef.current = visible
+  }, [visible])
 
   const clearHideTimer = (): void => {
     if (hideTimerRef.current) {
@@ -24,20 +31,22 @@ export default function HudOverlay(): JSX.Element {
   }
 
   const requestClose = useCallback(() => {
-    setVisible(false)
     clearHideTimer()
-    // Fallback in case AnimatePresence exit callback does not fire.
+    setClosing(true)
     hideTimerRef.current = setTimeout(() => {
+      hideTimerRef.current = null
+      setVisible(false)
+      setClosing(false)
       void rustHud.hide()
-    }, 320)
+    }, EXIT_DURATION_MS)
   }, [])
 
   useEffect(() => {
-    void rustAudio.setVisualizerActive(visible)
+    void rustAudio.setVisualizerActive(visible && !closing)
     return () => {
       void rustAudio.setVisualizerActive(false)
     }
-  }, [visible])
+  }, [visible, closing])
 
   useEffect(() => {
     void rustHud
@@ -63,7 +72,10 @@ export default function HudOverlay(): JSX.Element {
 
     const unsubOpen = rustHud.onOpen(() => {
       clearHideTimer()
-      setOpenSeq((s) => s + 1)
+      setClosing(false)
+      if (!visibleRef.current) {
+        setOpenSeq((s) => s + 1)
+      }
       setVisible(true)
       void loadLikedIds()
       void window.api.restoreSession().then((res) => {
@@ -93,17 +105,14 @@ export default function HudOverlay(): JSX.Element {
 
   return (
     <MotionConfig reducedMotion="user">
-      <AnimatePresence
-        onExitComplete={() => {
-          clearHideTimer()
-          if (!visible) void rustHud.hide()
-        }}
-      >
+      <AnimatePresence>
         {visible && account !== null && (
           <SpatialHud
             key={`hud-${openSeq}`}
             account={account ?? FALLBACK_ACCOUNT}
             overlay
+            closing={closing}
+            openSeq={openSeq}
             hotkey={hotkey}
             onRequestClose={requestClose}
           />
@@ -116,10 +125,14 @@ export default function HudOverlay(): JSX.Element {
             onClick={(ev) => {
               if (ev.target === ev.currentTarget) requestClose()
             }}
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.94 }}
-            transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+            initial={{ opacity: 0, scale: 0.88, y: 18 }}
+            animate={
+              closing
+                ? { opacity: 0, scale: 0.88, y: 18 }
+                : { opacity: 1, scale: 1, y: 0 }
+            }
+            exit={{ opacity: 0, scale: 0.88, y: 18 }}
+            transition={{ type: 'spring', stiffness: 290, damping: 24 }}
           >
             <div className="hud-glass" style={{ padding: '22px 28px', borderRadius: 20 }}>
               <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>

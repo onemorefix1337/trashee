@@ -7,7 +7,7 @@ import {
   type JSX,
   type MouseEvent
 } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { activeLine, LYRIC_LEAD_SECONDS } from '../../../shared/lrc'
 import type { Account, Lyrics, PlaylistInfo, Track } from '../../../shared/types'
 import { artistNames, coverUrl, dominantColor, formatTime, type Rgb } from '../lib/cover'
@@ -58,7 +58,9 @@ const DEFAULT_HUD_ACCENT: Rgb = [192, 132, 252]
 export const HUD_REQUESTED_VIEW_KEY = 'trashee.hudRequestedView'
 
 const SPRING_PANEL = { type: 'spring', stiffness: 255, damping: 24, mass: 0.9 } as const
+const SPRING_MORPH = { type: 'spring', stiffness: 270, damping: 28, mass: 0.92 } as const
 const SPRING_FAST = { type: 'spring', stiffness: 380, damping: 27 } as const
+const EXIT_MOTION = { duration: 0.28, ease: [0.4, 0, 0.2, 1] } as const
 
 export type HudView = 'browse' | 'stage' | 'ambient'
 type BrowseTab = 'liked' | 'playlists'
@@ -101,6 +103,8 @@ function HudEqBars({ active }: { active: boolean }): JSX.Element {
 export interface SpatialHudProps {
   account: Account
   overlay?: boolean
+  closing?: boolean
+  openSeq?: number
   hotkey?: string
   onRequestClose?: () => void
 }
@@ -108,6 +112,8 @@ export interface SpatialHudProps {
 export default function SpatialHud({
   account,
   overlay = false,
+  closing = false,
+  openSeq = 0,
   hotkey = 'Alt+Space',
   onRequestClose
 }: SpatialHudProps): JSX.Element {
@@ -407,156 +413,222 @@ export default function SpatialHud({
   } as CSSProperties
 
   return (
-    <motion.div
-      ref={rootRef}
-      className={`hud-root${overlay ? ' hud-overlay' : ''}${view === 'ambient' ? ' hud-ambient' : ''}${ambientIdle ? ' is-idle' : ''}`}
-      style={hudStyle}
-      data-hud-dismiss="true"
-      onClick={handleBackdropClick}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.26, ease: 'easeOut' }}
-    >
-      {(!overlay || view === 'ambient') && (
-        <>
-          <div className="hud-ambient-base" aria-hidden="true" />
-          {blurCover && (
-            <div
-              className="hud-backdrop"
-              style={{ backgroundImage: `url("${blurCover}")` }}
+    <LayoutGroup id={overlay ? 'hud-overlay-layout' : 'hud-main-layout'}>
+      <div
+        ref={rootRef}
+        className={`hud-root${overlay ? ' hud-overlay' : ''}${view === 'ambient' ? ' hud-ambient' : ''}${ambientIdle ? ' is-idle' : ''}`}
+        style={hudStyle}
+        data-hud-dismiss="true"
+        onClick={handleBackdropClick}
+      >
+        <AnimatePresence>
+          {(!overlay || view === 'ambient') && !closing && (
+            <motion.div
+              key="hud-backdrop"
+              className="hud-backdrop-layer"
+              initial={{ opacity: 0, scale: 1.04 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 1.02 }}
+              transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
               aria-hidden="true"
-            />
+            >
+              <div className="hud-ambient-base" />
+              {blurCover && (
+                <div
+                  className="hud-backdrop"
+                  style={{ backgroundImage: `url("${blurCover}")` }}
+                />
+              )}
+              <div className="hud-vignette" />
+            </motion.div>
           )}
-          <div className="hud-vignette" aria-hidden="true" />
-        </>
-      )}
+        </AnimatePresence>
 
-      <header className="hud-topbar" data-hud-dismiss="true">
-        {view === 'ambient' && (
-          <div className="hud-ambient-brand">
-            <span className="hud-live-dot" aria-hidden="true" />
-            <span>trashee</span>
-            <span className="hud-ambient-clock">
-              {time} · {date}
-            </span>
-          </div>
-        )}
-
-        {view === 'browse' && (
+        <div className="hud-portal-layer" aria-hidden="true">
           <motion.div
-            className="hud-clock-wrap"
-            initial={{ opacity: 0, y: -22, scale: 0.92, filter: 'blur(12px)' }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, y: -16, scale: 0.94, filter: 'blur(10px)' }}
-            transition={SPRING_PANEL}
+            key={`bloom-${openSeq}`}
+            className="hud-portal-bloom"
+            initial={{ scale: 0.45, opacity: 0 }}
+            animate={
+              closing
+                ? { scale: 0.32, opacity: 0 }
+                : { scale: [0.45, 1.12, 1], opacity: [0, 0.6, 0.2] }
+            }
+            transition={closing ? EXIT_MOTION : { duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+          />
+          <motion.div
+            key={`ring-${openSeq}`}
+            className="hud-portal-ring"
+            initial={{ scale: 0.35, opacity: 0 }}
+            animate={
+              closing
+                ? { scale: [1, 0.38], opacity: [0.55, 0] }
+                : { scale: [0.35, 1.04, 1.24], opacity: [0, 0.72, 0] }
+            }
+            transition={closing ? EXIT_MOTION : { duration: 0.56, ease: [0.16, 1, 0.3, 1] }}
+          />
+        </div>
+
+        <header className="hud-topbar" data-hud-dismiss="true">
+          <AnimatePresence>
+            {view === 'ambient' && (
+              <motion.div
+                key="top-brand"
+                className="hud-ambient-brand"
+                initial={{ opacity: 0, x: -14 }}
+                animate={closing ? { opacity: 0, x: -18 } : { opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -14 }}
+                transition={closing ? EXIT_MOTION : SPRING_FAST}
+              >
+                <span className="hud-live-dot" aria-hidden="true" />
+                <span>trashee</span>
+                <span className="hud-ambient-clock">
+                  {time} · {date}
+                </span>
+              </motion.div>
+            )}
+
+            {view === 'browse' && (
+              <motion.div
+                key="top-clock"
+                className="hud-clock-wrap"
+                initial={{ opacity: 0, y: -28, scale: 0.9 }}
+                animate={closing ? { opacity: 0, y: -26, scale: 0.9 } : { opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -18, scale: 0.92 }}
+                transition={closing ? EXIT_MOTION : SPRING_PANEL}
+              >
+                <span className="hud-date">{date}</span>
+                <span className="hud-clock">{time}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <motion.div
+            className="hud-top-actions"
+            initial={{ opacity: 0, y: -14 }}
+            animate={closing ? { opacity: 0, y: -18, scale: 0.94 } : { opacity: 1, y: 0, scale: 1 }}
+            transition={closing ? EXIT_MOTION : { ...SPRING_FAST, delay: 0.04 }}
           >
-            <span className="hud-date">{date}</span>
-            <span className="hud-clock">{time}</span>
+            <div className="hud-mode-switcher" role="group" aria-label="Режим HUD">
+              <button
+                type="button"
+                className={`hud-switch-btn${view === 'browse' ? ' active' : ''}`}
+                onClick={() => setView('browse')}
+                title="Обзор и поиск"
+              >
+                {view === 'browse' && (
+                  <motion.span
+                    layoutId="hud-mode-active"
+                    className="hud-switch-active-bg"
+                    transition={SPRING_MORPH}
+                  />
+                )}
+                <SearchIcon size={13} />
+                <span>Поиск</span>
+              </button>
+              <button
+                type="button"
+                className={`hud-switch-btn${view === 'stage' ? ' active' : ''}`}
+                onClick={() => setView('stage')}
+                title="Компактный плеер"
+              >
+                {view === 'stage' && (
+                  <motion.span
+                    layoutId="hud-mode-active"
+                    className="hud-switch-active-bg"
+                    transition={SPRING_MORPH}
+                  />
+                )}
+                <StageViewIcon size={13} />
+                <span>Плеер</span>
+              </button>
+              <button
+                type="button"
+                className={`hud-switch-btn${view === 'ambient' ? ' active' : ''}`}
+                onClick={() => setView('ambient')}
+                title="Огромный полноэкранный плеер (F)"
+              >
+                {view === 'ambient' && (
+                  <motion.span
+                    layoutId="hud-mode-active"
+                    className="hud-switch-active-bg"
+                    transition={SPRING_MORPH}
+                  />
+                )}
+                <MonitorScreenIcon size={13} />
+                <span>Экран</span>
+              </button>
+            </div>
+
+            {overlay ? (
+              <>
+                <button
+                  type="button"
+                  className="hud-pill-btn"
+                  onClick={() => void rustHud.openMain()}
+                  title="Открыть основное окно trashee"
+                >
+                  Окно
+                </button>
+                <button
+                  type="button"
+                  className="hud-pill-btn subtle"
+                  onClick={onRequestClose}
+                  title={`Скрыть (${hotkey} или Esc)`}
+                >
+                  {view === 'ambient' ? 'Выйти (Esc)' : hotkey}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="hud-pill-btn"
+                  onClick={() => setUiMode('classic')}
+                  title="Обычный интерфейс"
+                >
+                  Обычный вид
+                </button>
+                <button
+                  type="button"
+                  className="hud-pill-btn"
+                  onClick={openClassicSettings}
+                  title="Настройки"
+                  aria-label="Настройки"
+                >
+                  <GearIcon size={14} />
+                </button>
+              </>
+            )}
           </motion.div>
-        )}
+        </header>
 
-        <motion.div
-          className="hud-top-actions"
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -8 }}
-          transition={{ ...SPRING_FAST, delay: 0.04 }}
-        >
-          <div className="hud-mode-switcher" role="group" aria-label="Режим HUD">
-            <button
-              type="button"
-              className={`hud-switch-btn${view === 'browse' ? ' active' : ''}`}
-              onClick={() => setView('browse')}
-              title="Обзор и поиск"
-            >
-              <SearchIcon size={13} />
-              <span>Поиск</span>
-            </button>
-            <button
-              type="button"
-              className={`hud-switch-btn${view === 'stage' ? ' active' : ''}`}
-              onClick={() => setView('stage')}
-              title="Компактный плеер"
-            >
-              <StageViewIcon size={13} />
-              <span>Плеер</span>
-            </button>
-            <button
-              type="button"
-              className={`hud-switch-btn${view === 'ambient' ? ' active' : ''}`}
-              onClick={() => setView('ambient')}
-              title="Огромный полноэкранный плеер (F)"
-            >
-              <MonitorScreenIcon size={13} />
-              <span>Экран</span>
-            </button>
-          </div>
-
-          {overlay ? (
-            <>
-              <button
-                type="button"
-                className="hud-pill-btn"
-                onClick={() => void rustHud.openMain()}
-                title="Открыть основное окно trashee"
+        <div className="hud-view-host" data-hud-dismiss="true">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {view === 'browse' ? (
+              <motion.div
+                key="hud-browse"
+                className="hud-stage"
+                data-hud-dismiss="true"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.22 } }}
+                transition={{ duration: 0.22 }}
               >
-                Окно
-              </button>
-              <button
-                type="button"
-                className="hud-pill-btn subtle"
-                onClick={onRequestClose}
-                title={`Скрыть (${hotkey} или Esc)`}
-              >
-                {view === 'ambient' ? 'Выйти (Esc)' : hotkey}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="hud-pill-btn"
-                onClick={() => setUiMode('classic')}
-                title="Обычный интерфейс"
-              >
-                Обычный вид
-              </button>
-              <button
-                type="button"
-                className="hud-pill-btn"
-                onClick={openClassicSettings}
-                title="Настройки"
-                aria-label="Настройки"
-              >
-                <GearIcon size={14} />
-              </button>
-            </>
-          )}
-        </motion.div>
-      </header>
-
-      <AnimatePresence mode="wait">
-        {view === 'browse' ? (
-          <motion.div
-            key="hud-browse"
-            className="hud-stage"
-            data-hud-dismiss="true"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-          >
-            <motion.aside
-              className="hud-rail-floating"
-              aria-label="Очередь"
-              style={{ transformPerspective: 1050 }}
-              initial={{ opacity: 0, x: -48, rotateY: 22, scale: 0.94, filter: 'blur(12px)' }}
-              animate={{ opacity: 1, x: 0, rotateY: 13, scale: 1, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, x: -36, rotateY: 18, scale: 0.94, filter: 'blur(10px)' }}
-              whileHover={{ rotateY: 3 }}
-              transition={{ ...SPRING_PANEL, delay: 0.02 }}
-            >
+                <motion.aside
+                  className="hud-rail-floating"
+                  aria-label="Очередь"
+                  style={{ transformPerspective: 1050 }}
+                  initial={{ opacity: 0, x: -72, rotateY: 28, scale: 0.88 }}
+                  animate={
+                    closing
+                      ? { opacity: 0, x: -72, rotateY: 28, scale: 0.86 }
+                      : { opacity: 1, x: 0, rotateY: 13, scale: 1 }
+                  }
+                  exit={{ opacity: 0, x: -48, rotateY: 22, scale: 0.92 }}
+                  whileHover={closing ? undefined : { rotateY: 3 }}
+                  transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.02 }}
+                >
               <div className="hud-queue-head">
                 {coverUrl(track ?? railList[0], '100x100') ? (
                   <img src={coverUrl(track ?? railList[0], '100x100') ?? ''} alt="" />
@@ -628,10 +700,14 @@ export default function SpatialHud({
             <section className="hud-center" data-hud-dismiss="true">
               <motion.div
                 className="hud-glass hud-results-card"
-                initial={{ opacity: 0, y: 18, scale: 0.92, filter: 'blur(14px)' }}
-                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, y: 12, scale: 0.94, filter: 'blur(10px)' }}
-                transition={{ ...SPRING_PANEL, delay: 0.04 }}
+                initial={{ opacity: 0, y: 24, scale: 0.9 }}
+                animate={
+                  closing
+                    ? { opacity: 0, y: -22, scale: 0.9 }
+                    : { opacity: 1, y: 0, scale: 1 }
+                }
+                exit={{ opacity: 0, y: -12, scale: 0.94 }}
+                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.04 }}
               >
                 <div className="hud-glass-sheen" aria-hidden="true" />
                 <div className="hud-prismatic-rim" aria-hidden="true" />
@@ -781,10 +857,14 @@ export default function SpatialHud({
 
               <motion.div
                 className="hud-glass hud-search-pill"
-                initial={{ opacity: 0, y: 20, scale: 0.95, filter: 'blur(10px)' }}
-                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, y: 14, scale: 0.95, filter: 'blur(8px)' }}
-                transition={{ ...SPRING_PANEL, delay: 0.07 }}
+                initial={{ opacity: 0, y: 32, scale: 0.92 }}
+                animate={
+                  closing
+                    ? { opacity: 0, y: 28, scale: 0.91 }
+                    : { opacity: 1, y: 0, scale: 1 }
+                }
+                exit={{ opacity: 0, y: 16, scale: 0.95 }}
+                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.06 }}
               >
                 <SearchIcon size={16} />
                 <input
@@ -818,10 +898,14 @@ export default function SpatialHud({
 
               <motion.div
                 className="hud-glass hud-dock"
-                initial={{ opacity: 0, y: 26, scale: 0.94, filter: 'blur(12px)' }}
-                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, y: 18, scale: 0.95, filter: 'blur(8px)' }}
-                transition={{ ...SPRING_PANEL, delay: 0.09 }}
+                initial={{ opacity: 0, y: 40, scale: 0.9 }}
+                animate={
+                  closing
+                    ? { opacity: 0, y: 40, scale: 0.88 }
+                    : { opacity: 1, y: 0, scale: 1 }
+                }
+                exit={{ opacity: 0, y: 20, scale: 0.95 }}
+                transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.09 }}
               >
                 <HudSpectrum accentRgb={accentRgb} variant="dock" />
 
@@ -880,10 +964,12 @@ export default function SpatialHud({
                 </div>
 
                 <div className="hud-dock-track">
-                  <button
+                  <motion.button
+                    layoutId="hud-cover-morph"
                     type="button"
                     className="hud-dock-cover-btn"
                     onClick={() => setView('stage')}
+                    transition={SPRING_MORPH}
                     title="Открыть развёрнутый плеер (Tab)"
                   >
                     {coverUrl(track, '100x100') ? (
@@ -891,7 +977,7 @@ export default function SpatialHud({
                     ) : (
                       <div className="hud-queue-head-fallback" style={{ width: 38, height: 38 }} />
                     )}
-                  </button>
+                  </motion.button>
                   <div className="hud-dock-meta">
                     <div className="hud-dock-title">{track ? track.title : 'Выберите трек'}</div>
                     <div className="hud-dock-sub">
@@ -965,10 +1051,14 @@ export default function SpatialHud({
             key="hud-expanded-stage"
             className="hud-expanded-wrap"
             data-hud-dismiss="true"
-            initial={{ opacity: 0, scale: 0.93, y: 16, filter: 'blur(14px)' }}
-            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, scale: 0.94, y: 12, filter: 'blur(12px)' }}
-            transition={SPRING_PANEL}
+            initial={{ opacity: 0, scale: 0.91, y: 22 }}
+            animate={
+              closing
+                ? { opacity: 0, scale: 0.88, y: 20 }
+                : { opacity: 1, scale: 1, y: 0 }
+            }
+            exit={{ opacity: 0, scale: 0.94, y: 12 }}
+            transition={closing ? EXIT_MOTION : SPRING_PANEL}
           >
             <div className="hud-expanded-panel">
               <div className="hud-expanded-glow" aria-hidden="true" />
@@ -1084,28 +1174,23 @@ export default function SpatialHud({
                 <HudSpectrum accentRgb={accentRgb} variant="stage" />
 
                 <div className="hud-hero-body">
-                  <AnimatePresence mode="wait">
-                    <motion.div
-                      key={track?.id ?? 'empty'}
-                      className={`hud-hero-art-wrap${playing ? ' playing' : ''}`}
-                      initial={{ opacity: 0, scale: 0.9, filter: 'blur(10px)' }}
-                      animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                      exit={{ opacity: 0, scale: 0.94, filter: 'blur(8px)' }}
-                      transition={SPRING_PANEL}
-                    >
-                      <div className="hud-hero-aura" aria-hidden="true" />
-                      {blurCover && (
-                        <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
-                      )}
-                      {heroCover ? (
-                        <img src={heroCover} alt="" className="hud-hero-art" />
-                      ) : (
-                        <div className="hud-hero-art hud-hero-art-empty">
-                          <WaveIcon size={44} />
-                        </div>
-                      )}
-                    </motion.div>
-                  </AnimatePresence>
+                  <motion.div
+                    layoutId="hud-cover-morph"
+                    className={`hud-hero-art-wrap${playing ? ' playing' : ''}`}
+                    transition={SPRING_MORPH}
+                  >
+                    <div className="hud-hero-aura" aria-hidden="true" />
+                    {blurCover && (
+                      <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
+                    )}
+                    {heroCover ? (
+                      <img src={heroCover} alt="" className="hud-hero-art" />
+                    ) : (
+                      <div className="hud-hero-art hud-hero-art-empty">
+                        <WaveIcon size={44} />
+                      </div>
+                    )}
+                  </motion.div>
 
                   <div className="hud-hero-meta">
                     <h2 className="hud-hero-title">
@@ -1261,38 +1346,43 @@ export default function SpatialHud({
           <motion.div
             key="hud-ambient-screen"
             className="hud-ambient-layout"
-            initial={{ opacity: 0, scale: 0.97, filter: 'blur(14px)' }}
-            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, scale: 0.98, filter: 'blur(12px)' }}
-            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0 }}
+            animate={
+              closing
+                ? { opacity: 0, scale: 0.92, y: 14 }
+                : { opacity: 1, scale: 1, y: 0 }
+            }
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={closing ? EXIT_MOTION : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           >
             <div className="hud-ambient-main">
               <div className="hud-ambient-left">
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={track?.id ?? 'empty-ambient'}
-                    className={`hud-ambient-art-wrap${playing ? ' playing' : ''}`}
-                    initial={{ opacity: 0, scale: 0.92, filter: 'blur(14px)' }}
-                    animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, scale: 0.95, filter: 'blur(10px)' }}
-                    transition={SPRING_PANEL}
-                  >
-                    <div className="hud-hero-aura ambient" aria-hidden="true" />
-                    {blurCover && (
-                      <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
-                    )}
-                    {heroCover ? (
-                      <img src={heroCover} alt="" className="hud-ambient-art" />
-                    ) : (
-                      <div className="hud-ambient-art hud-hero-art-empty">
-                        <WaveIcon size={64} />
-                      </div>
-                    )}
-                  </motion.div>
-                </AnimatePresence>
+                <motion.div
+                  layoutId="hud-cover-morph"
+                  className={`hud-ambient-art-wrap${playing ? ' playing' : ''}`}
+                  transition={SPRING_MORPH}
+                >
+                  <div className="hud-hero-aura ambient" aria-hidden="true" />
+                  {blurCover && (
+                    <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
+                  )}
+                  {heroCover ? (
+                    <img src={heroCover} alt="" className="hud-ambient-art" />
+                  ) : (
+                    <div className="hud-ambient-art hud-hero-art-empty">
+                      <WaveIcon size={64} />
+                    </div>
+                  )}
+                </motion.div>
               </div>
 
-              <div className="hud-ambient-right">
+              <motion.div
+                className="hud-ambient-right"
+                initial={{ opacity: 0, x: 26, y: 8 }}
+                animate={{ opacity: 1, x: 0, y: 0 }}
+                exit={{ opacity: 0, x: 16 }}
+                transition={{ ...SPRING_PANEL, delay: 0.05 }}
+              >
                 <div className="hud-ambient-header">
                   <div className="hud-ambient-badge">
                     <WaveIcon size={13} />
@@ -1380,10 +1470,16 @@ export default function SpatialHud({
                     </div>
                   </div>
                 )}
-              </div>
+              </motion.div>
             </div>
 
-            <footer className="hud-ambient-footer">
+            <motion.footer
+              className="hud-ambient-footer"
+              initial={{ opacity: 0, y: 34 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 24 }}
+              transition={{ ...SPRING_PANEL, delay: 0.06 }}
+            >
               <HudSpectrum accentRgb={accentRgb} variant="fullscreen" />
 
               <div className="hud-ambient-transport">
@@ -1502,10 +1598,12 @@ export default function SpatialHud({
                   </div>
                 </div>
               </div>
-            </footer>
+            </motion.footer>
           </motion.div>
         )}
-      </AnimatePresence>
-    </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
+    </LayoutGroup>
   )
 }
