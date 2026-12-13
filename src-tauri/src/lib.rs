@@ -84,7 +84,7 @@ pub struct AppState {
     login_cancelled: AtomicBool,
     login_tx: std::sync::Mutex<Option<oneshot::Sender<Result<String, String>>>>,
     close_to_tray: AtomicBool,
-    quitting: AtomicBool,
+    pub(crate) quitting: AtomicBool,
     audio: NativeAudioEngine,
     fallback: Arc<FallbackManager>,
     offline: Arc<OfflineLibrary>,
@@ -1168,7 +1168,7 @@ fn update_show(app: AppHandle, state: State<'_, AppState>) {
 
 #[tauri::command]
 fn update_later(app: AppHandle, state: State<'_, AppState>) {
-    state.updater.dismiss(&app);
+    state.updater.later(&app);
 }
 
 #[tauri::command]
@@ -1532,13 +1532,17 @@ pub fn run() {
             // Show initial window
             tray::show_or_recreate_main_window(&handle);
 
-            // Auto-check for updates in background if enabled
+            // Auto-check and silently apply updates shortly after startup and periodically thereafter
             let upd_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-                let st = upd_handle.state::<AppState>();
-                if st.updater.get().auto {
-                    st.updater.check(&upd_handle, &st.http, false).await;
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(2 * 60 * 60));
+                loop {
+                    ticker.tick().await;
+                    let st = upd_handle.state::<AppState>();
+                    if st.updater.get().auto {
+                        st.updater.check(&upd_handle, &st.http, false).await;
+                    }
                 }
             });
 

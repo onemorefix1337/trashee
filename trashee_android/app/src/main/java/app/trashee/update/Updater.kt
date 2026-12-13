@@ -141,13 +141,20 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
                     apk = apk,
                     sumsUrl = assets.firstOrNull { it.name == "SHA256SUMS.txt" }?.url?.takeIf(::trusted),
                 )
+                val canAutoInstall = !manual &&
+                    settings.auto &&
+                    canInstall() &&
+                    shouldPrompt(version, settings, checkedAt)
                 _state.update {
                     it.copy(
                         status = UpdateStatus.Available,
                         info = info,
-                        prompt = manual || (settings.auto && shouldPrompt(version, settings, System.currentTimeMillis())),
+                        prompt = manual || (settings.auto && !canInstall() && shouldPrompt(version, settings, checkedAt)),
                         received = 0, total = 0, error = null, checkedAt = checkedAt,
                     )
+                }
+                if (canAutoInstall) {
+                    install(silent = true)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -189,24 +196,28 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
         )
     }
 
-    fun install() {
+    fun install(silent: Boolean = false) {
         val info = _state.value.info ?: return
         if (_state.value.status == UpdateStatus.Downloading || _state.value.status == UpdateStatus.Installing) return
         if (!canInstall()) {
-            _state.update { it.copy(status = UpdateStatus.NeedPermission, prompt = true) }
+            _state.update { it.copy(status = UpdateStatus.NeedPermission, prompt = !silent) }
             return
         }
         work = scope.launch {
-            _state.update { it.copy(status = UpdateStatus.Downloading, prompt = true, received = 0, total = info.apk.size, error = null) }
+            _state.update { it.copy(status = UpdateStatus.Downloading, prompt = !silent, received = 0, total = info.apk.size, error = null) }
             try {
                 val file = withContext(Dispatchers.IO) { download(info) }
                 _state.update { it.copy(status = UpdateStatus.Installing) }
                 withContext(Dispatchers.IO) { commit(file) }
             } catch (error: CancellationException) {
-                _state.update { it.copy(status = UpdateStatus.Available, received = 0, total = 0) }
+                _state.update { it.copy(status = UpdateStatus.Available, received = 0, total = 0, prompt = false) }
                 throw error
             } catch (error: Exception) {
-                _state.update { it.copy(status = UpdateStatus.Error, error = error.message ?: "Не удалось обновить", prompt = true) }
+                if (silent) {
+                    _state.update { it.copy(status = UpdateStatus.Available, received = 0, total = 0, prompt = false) }
+                } else {
+                    _state.update { it.copy(status = UpdateStatus.Error, error = error.message ?: "Не удалось обновить", prompt = true) }
+                }
             }
         }
     }

@@ -87,7 +87,9 @@ function updateHint(update: ReturnType<typeof useUpdate>): string {
     case 'downloading':
       return `Скачиваем версию ${version}: ${update.total ? Math.round((update.received / update.total) * 100) : 0}%`
     case 'ready':
-      return `Версия ${version} скачана.`
+      return update.info?.restart
+        ? `Устанавливаем версию ${version}…`
+        : `Версия ${version} скачана.`
     case 'error':
       return update.error ?? 'Не удалось проверить.'
     case 'none':
@@ -221,11 +223,11 @@ function AboutSection({ index }: { index: number }): JSX.Element {
         </div>
       </Row>
       <Row
-        title="Проверять при запуске"
-        hint="Если вышла новая версия, trashee спросит, обновляться ли."
+        title="Автообновление"
+        hint="Проверяет, скачивает, устанавливает новые версии и перезапускает trashee сам."
       >
         <Switch
-          label="Проверять обновления при запуске"
+          label="Автообновление"
           checked={update.auto}
           onChange={(checked) => void window.api.update.setAuto(checked)}
         />
