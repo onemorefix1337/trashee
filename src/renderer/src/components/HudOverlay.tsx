@@ -8,7 +8,7 @@ import SpatialHud from './SpatialHud'
 import ToastHost from './ToastHost'
 
 const FALLBACK_ACCOUNT: Account = { uid: 0, login: 'trashee', hasPlus: false }
-const EXIT_DURATION_MS = 350
+const EXIT_DURATION_MS = 380
 
 export default function HudOverlay(): JSX.Element {
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
