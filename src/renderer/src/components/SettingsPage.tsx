@@ -515,7 +515,9 @@ export default function SettingsPage({
   // Discord needs an application registered by whoever builds the app; without one the row stays hidden.
   const [discordAvailable, setDiscordAvailable] = useState(false)
   const [preferUncensored, setPreferUncensored] = useState(false)
-  const [hudHotkey, setHudHotkey] = useState('Alt+Space')
+  const [hudHotkey, setHudHotkey] = useState(
+    window.api.platform === 'darwin' ? 'CommandOrControl+Shift+Space' : 'Alt+Space'
+  )
   useEffect(() => {
     void window.api.discordAvailable().then(setDiscordAvailable)
     void window.api.getPreferUncensored().then(setPreferUncensored)

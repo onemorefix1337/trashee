@@ -34,6 +34,10 @@ html[data-hud='true'] #root {
   padding: 22px 32px 26px;
 }
 
+html[data-platform='darwin'] .hud-root {
+  padding-top: 38px;
+}
+
 .hud-root.hud-overlay .hud-topbar {
   -webkit-app-region: no-drag;
 }
@@ -46,42 +50,16 @@ html[data-hud='true'] #root {
   z-index: 0;
 }
 
-@keyframes hud-backdrop-drift-a {
-  0% {
-    transform: scale(1.18) translate(0%, 0%) rotate(0deg);
-  }
-  100% {
-    transform: scale(1.28) translate(-4%, 3%) rotate(5deg);
-  }
-}
-
-@keyframes hud-backdrop-drift-b {
-  0% {
-    transform: scale(1.24) translate(4%, -2%) rotate(-4deg);
-  }
-  100% {
-    transform: scale(1.16) translate(-3%, 4%) rotate(4deg);
-  }
-}
-
 .hud-backdrop {
   position: fixed;
-  inset: -60px;
+  inset: -48px;
   background-size: cover;
   background-position: center;
-  filter: blur(68px) saturate(1.55) brightness(0.42);
-  transform: scale(1.2);
+  filter: blur(36px) saturate(1.45) brightness(0.42);
+  transform: scale(1.12);
   pointer-events: none;
   z-index: 0;
   transition: background-image 0.9s ease;
-  animation: hud-backdrop-drift-a 32s ease-in-out infinite alternate;
-}
-
-.hud-backdrop-secondary {
-  opacity: 0.45;
-  filter: blur(96px) saturate(1.8) brightness(0.32);
-  mix-blend-mode: screen;
-  animation: hud-backdrop-drift-b 42s ease-in-out infinite alternate;
 }
 
 .hud-vignette {
@@ -90,26 +68,11 @@ html[data-hud='true'] #root {
   background:
     radial-gradient(
       ellipse at 50% 42%,
-      rgba(var(--hud-accent), calc(0.14 + var(--hud-bass, 0) * 0.14)) 0%,
+      rgba(var(--hud-accent), 0.18) 0%,
       rgba(6, 5, 12, 0.72) 72%
     ),
-    linear-gradient(180deg, rgba(6, 5, 12, 0.36) 0%, rgba(4, 4, 9, 0.88) 100%);
+    linear-gradient(180deg, rgba(6, 5, 12, 0.34) 0%, rgba(4, 4, 9, 0.88) 100%);
   pointer-events: none;
-  z-index: 0;
-}
-
-.hud-noise {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 1;
-  opacity: 0.032;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-}
-
-.hud-noise.soft {
-  position: absolute;
-  opacity: 0.024;
   z-index: 0;
 }
 
@@ -290,10 +253,10 @@ html[data-hud='true'] #root {
   position: relative;
   overflow: hidden;
   background: rgba(12, 11, 21, 0.74);
-  backdrop-filter: blur(32px) saturate(1.55);
+  backdrop-filter: blur(22px) saturate(1.4);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    0 30px 80px rgba(0, 0, 0, 0.64),
+    0 28px 72px rgba(0, 0, 0, 0.6),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
@@ -303,10 +266,10 @@ html[data-hud='true'] #root {
   pointer-events: none;
   z-index: 0;
   background: radial-gradient(
-    340px circle at var(--mx, 50%) var(--my, 15%),
-    rgba(255, 255, 255, 0.09),
-    rgba(var(--hud-accent), 0.06) 38%,
-    transparent 74%
+    ellipse 70% 45% at 50% 0%,
+    rgba(255, 255, 255, 0.08),
+    rgba(var(--hud-accent), 0.05) 45%,
+    transparent 76%
   );
 }
 
@@ -420,8 +383,7 @@ html[data-hud='true'] #root {
   padding: 7px 10px;
   border-radius: 14px;
   border: 1px solid transparent;
-  background: rgba(12, 11, 20, 0.34);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 11, 20, 0.44);
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -429,16 +391,17 @@ html[data-hud='true'] #root {
 }
 
 .hud-queue-item:hover {
-  background: rgba(24, 21, 42, 0.64);
+  background: rgba(24, 21, 42, 0.74);
   border-color: rgba(255, 255, 255, 0.14);
 }
 
 .hud-queue-item.active {
   background: linear-gradient(
     135deg,
-    rgba(var(--hud-accent), 0.42),
-    rgba(24, 20, 44, 0.84)
+    rgba(var(--hud-accent), 0.44),
+    rgba(24, 20, 44, 0.86)
   );
+  backdrop-filter: blur(18px);
   border-color: rgba(var(--hud-accent), 0.9);
   box-shadow:
     0 14px 36px rgba(0, 0, 0, 0.5),
@@ -1024,11 +987,11 @@ html[data-hud='true'] #root {
   overflow: hidden;
   display: grid;
   grid-template-columns: 288px minmax(0, 1fr);
-  background: rgba(12, 10, 21, 0.8);
-  backdrop-filter: blur(36px) saturate(1.55);
+  background: rgba(12, 10, 21, 0.82);
+  backdrop-filter: blur(22px) saturate(1.4);
   box-shadow:
-    0 34px 100px rgba(0, 0, 0, 0.76),
-    0 0 76px -16px rgba(var(--hud-accent), 0.36);
+    0 34px 96px rgba(0, 0, 0, 0.72),
+    0 0 72px -16px rgba(var(--hud-accent), 0.34);
 }
 
 .hud-expanded-glow {
@@ -1037,24 +1000,10 @@ html[data-hud='true'] #root {
   pointer-events: none;
   background: radial-gradient(
     circle at 66% 36%,
-    rgba(var(--hud-accent), calc(0.32 + var(--hud-bass, 0) * 0.16)) 0%,
+    rgba(var(--hud-accent), 0.32) 0%,
     rgba(var(--hud-accent), 0.11) 42%,
     transparent 74%
   );
-}
-
-.hud-expanded-scan {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    0deg,
-    rgba(255, 255, 255, 0.014) 0px,
-    rgba(255, 255, 255, 0.014) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-  opacity: 0.7;
 }
 
 .hud-expanded-left {
@@ -1178,30 +1127,29 @@ html[data-hud='true'] #root {
   position: absolute;
   inset: -22px;
   border-radius: 30px;
-  background: radial-gradient(circle, rgba(var(--hud-accent), 0.56), transparent 72%);
+  background: radial-gradient(circle, rgba(var(--hud-accent), 0.52), transparent 72%);
   filter: blur(22px);
-  opacity: calc(0.5 + var(--hud-bass, 0) * 0.48);
-  transform: scale(calc(1 + var(--hud-bass, 0) * 0.22));
+  opacity: 0.72;
   pointer-events: none;
-  will-change: transform, opacity;
 }
 
 .hud-hero-aura.ambient {
-  inset: -36px;
-  filter: blur(36px);
+  inset: -34px;
+  filter: blur(32px);
+  opacity: 0.68;
 }
 
-/* Multi-hue optical bleed from the actual cover image behind the sharp art */
+/* Multi-hue optical bleed from the 100x100 cover image behind sharp art */
 .hud-cover-echo {
   position: absolute;
-  inset: -14px;
-  width: calc(100% + 28px);
-  height: calc(100% + 28px);
+  inset: -12px;
+  width: calc(100% + 24px);
+  height: calc(100% + 24px);
   object-fit: cover;
   border-radius: 28px;
-  filter: blur(42px) saturate(1.7);
-  opacity: calc(0.46 + var(--hud-bass, 0) * 0.34);
-  transform: scale(calc(1.06 + var(--hud-bass, 0) * 0.08));
+  filter: blur(28px) saturate(1.6);
+  opacity: 0.56;
+  transform: scale(1.06);
   pointer-events: none;
 }
 
@@ -1486,15 +1434,12 @@ html[data-hud='true'] #root {
   cursor: pointer;
   transform-origin: left center;
   transition:
-    opacity 0.42s ease,
-    filter 0.42s ease,
-    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    text-shadow 0.42s ease;
+    opacity 0.36s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .hud-lyric-line:hover {
   opacity: 0.95 !important;
-  filter: none !important;
 }
 
 .hud-lyric-line.current {
@@ -1532,9 +1477,8 @@ html[data-hud='true'] #root {
   gap: 12px;
   padding: 8px 12px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(16, 14, 26, 0.56);
   color: inherit;
   text-align: left;
   cursor: pointer;

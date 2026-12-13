@@ -106,13 +106,16 @@ struct LikeSyncEvent {
 
 impl AppState {
     fn set_window_visualizer(&self, label: &str, active: bool) {
-        let mut set = self.vis_windows.lock().unwrap();
-        if active {
-            set.insert(label.to_string());
-        } else {
-            set.remove(label);
-        }
-        self.audio.set_visualizer_active(!set.is_empty());
+        let targets: Vec<String> = {
+            let mut set = self.vis_windows.lock().unwrap();
+            if active {
+                set.insert(label.to_string());
+            } else {
+                set.remove(label);
+            }
+            set.iter().cloned().collect()
+        };
+        self.audio.set_visualizer_targets(targets);
     }
     fn resolve_login(&self, res: Result<String, String>) {
         if let Some(tx) = self.login_tx.lock().unwrap().take() {

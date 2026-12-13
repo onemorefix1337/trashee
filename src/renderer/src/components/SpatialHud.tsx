@@ -5,8 +5,7 @@ import {
   useState,
   type CSSProperties,
   type JSX,
-  type MouseEvent,
-  type PointerEvent
+  type MouseEvent
 } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { activeLine, LYRIC_LEAD_SECONDS } from '../../../shared/lrc'
@@ -97,15 +96,6 @@ function HudEqBars({ active }: { active: boolean }): JSX.Element {
       <i />
     </span>
   )
-}
-
-function updateGlassSpotlight(ev: PointerEvent<HTMLElement>): void {
-  const el = ev.currentTarget
-  const r = el.getBoundingClientRect()
-  const x = ev.clientX - r.left
-  const y = ev.clientY - r.top
-  el.style.setProperty('--mx', `${x.toFixed(0)}px`)
-  el.style.setProperty('--my', `${y.toFixed(0)}px`)
 }
 
 export interface SpatialHudProps {
@@ -342,10 +332,10 @@ export default function SpatialHud({
     railUsingQueue && index >= 0 && index + 1 < queue.length ? queue.slice(index) : railList
   const stageList = stageTab === 'upnext' ? upNextList : liked.slice(0, 30)
 
-  const backdropCover =
-    coverUrl(track ?? railList[0], '1000x1000') ?? coverUrl(track ?? railList[0], '400x400')
+  const blurCover = coverUrl(track ?? railList[0], '100x100')
   const heroCover =
-    coverUrl(track ?? railList[0], '1000x1000') ?? coverUrl(track ?? railList[0], '400x400')
+    coverUrl(track ?? railList[0], view === 'ambient' ? '1000x1000' : '400x400') ??
+    coverUrl(track ?? railList[0], '400x400')
   const { date, time } = formatClock(now)
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0
   const isLiked = track ? likedIds.has(track.id) : false
@@ -423,26 +413,17 @@ export default function SpatialHud({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.26, ease: 'easeOut' }}
     >
-      {/* Fullscreen atmospheric backdrop for non-overlay OR Fullscreen Giant PC Player mode */}
       {(!overlay || view === 'ambient') && (
         <>
           <div className="hud-ambient-base" aria-hidden="true" />
-          {backdropCover && (
-            <>
-              <div
-                className="hud-backdrop"
-                style={{ backgroundImage: `url("${backdropCover}")` }}
-                aria-hidden="true"
-              />
-              <div
-                className="hud-backdrop hud-backdrop-secondary"
-                style={{ backgroundImage: `url("${backdropCover}")` }}
-                aria-hidden="true"
-              />
-            </>
+          {blurCover && (
+            <div
+              className="hud-backdrop"
+              style={{ backgroundImage: `url("${blurCover}")` }}
+              aria-hidden="true"
+            />
           )}
           <div className="hud-vignette" aria-hidden="true" />
-          <div className="hud-noise" aria-hidden="true" />
         </>
       )}
 
@@ -642,14 +623,12 @@ export default function SpatialHud({
             <section className="hud-center" data-hud-dismiss="true">
               <motion.div
                 className="hud-glass hud-results-card"
-                onPointerMove={updateGlassSpotlight}
                 initial={{ opacity: 0, y: 18, scale: 0.92, filter: 'blur(14px)' }}
                 animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
                 exit={{ opacity: 0, y: 12, scale: 0.94, filter: 'blur(10px)' }}
                 transition={{ ...SPRING_PANEL, delay: 0.04 }}
               >
                 <div className="hud-glass-sheen" aria-hidden="true" />
-                <div className="hud-noise soft" aria-hidden="true" />
                 <div className="hud-prismatic-rim" aria-hidden="true" />
 
                 <div className="hud-results-inner">
@@ -839,7 +818,7 @@ export default function SpatialHud({
                 exit={{ opacity: 0, y: 18, scale: 0.95, filter: 'blur(8px)' }}
                 transition={{ ...SPRING_PANEL, delay: 0.09 }}
               >
-                <HudSpectrum accentRgb={accentRgb} variant="dock" bassTargetRef={rootRef} />
+                <HudSpectrum accentRgb={accentRgb} variant="dock" />
 
                 <div className="hud-dock-controls">
                   <motion.button
@@ -986,11 +965,9 @@ export default function SpatialHud({
             exit={{ opacity: 0, scale: 0.94, y: 12, filter: 'blur(12px)' }}
             transition={SPRING_PANEL}
           >
-            <div className="hud-expanded-panel" onPointerMove={updateGlassSpotlight}>
+            <div className="hud-expanded-panel">
               <div className="hud-expanded-glow" aria-hidden="true" />
               <div className="hud-glass-sheen" aria-hidden="true" />
-              <div className="hud-noise soft" aria-hidden="true" />
-              <div className="hud-expanded-scan" aria-hidden="true" />
               <div className="hud-prismatic-rim" aria-hidden="true" />
 
               <aside className="hud-expanded-left">
@@ -1099,7 +1076,7 @@ export default function SpatialHud({
               </aside>
 
               <section className="hud-expanded-right">
-                <HudSpectrum accentRgb={accentRgb} variant="stage" bassTargetRef={rootRef} />
+                <HudSpectrum accentRgb={accentRgb} variant="stage" />
 
                 <div className="hud-hero-body">
                   <AnimatePresence mode="wait">
@@ -1112,8 +1089,8 @@ export default function SpatialHud({
                       transition={SPRING_PANEL}
                     >
                       <div className="hud-hero-aura" aria-hidden="true" />
-                      {heroCover && (
-                        <img src={heroCover} alt="" className="hud-cover-echo" aria-hidden="true" />
+                      {blurCover && (
+                        <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
                       )}
                       {heroCover ? (
                         <img src={heroCover} alt="" className="hud-hero-art" />
@@ -1285,8 +1262,8 @@ export default function SpatialHud({
                     transition={SPRING_PANEL}
                   >
                     <div className="hud-hero-aura ambient" aria-hidden="true" />
-                    {heroCover && (
-                      <img src={heroCover} alt="" className="hud-cover-echo" aria-hidden="true" />
+                    {blurCover && (
+                      <img src={blurCover} alt="" className="hud-cover-echo" aria-hidden="true" />
                     )}
                     {heroCover ? (
                       <img src={heroCover} alt="" className="hud-ambient-art" />
@@ -1322,8 +1299,7 @@ export default function SpatialHud({
                           key={`${idx}-${line.time}`}
                           className={`hud-lyric-line${isCur ? ' current' : ''}${distance < 0 ? ' past' : ''}`}
                           style={{
-                            opacity: isCur ? 1 : Math.max(0.18, 0.56 - abs * 0.14),
-                            filter: isCur ? 'none' : `blur(${Math.min(2.2, abs * 0.55)}px)`
+                            opacity: isCur ? 1 : Math.max(0.24, 0.62 - abs * 0.14)
                           }}
                           onClick={() => seek(line.time)}
                         >
@@ -1372,7 +1348,7 @@ export default function SpatialHud({
             </div>
 
             <footer className="hud-ambient-footer">
-              <HudSpectrum accentRgb={accentRgb} variant="fullscreen" bassTargetRef={rootRef} />
+              <HudSpectrum accentRgb={accentRgb} variant="fullscreen" />
 
               <div className="hud-ambient-transport">
                 <div

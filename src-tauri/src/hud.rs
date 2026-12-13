@@ -7,7 +7,13 @@ use tauri::{
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 pub const HUD_WINDOW_LABEL: &str = "hud";
+#[cfg(target_os = "macos")]
+pub const DEFAULT_HUD_HOTKEY: &str = "CommandOrControl+Shift+Space";
+#[cfg(not(target_os = "macos"))]
 pub const DEFAULT_HUD_HOTKEY: &str = "Alt+Space";
+#[cfg(target_os = "macos")]
+pub const FALLBACK_HUD_HOTKEY: &str = "Alt+Shift+Space";
+#[cfg(not(target_os = "macos"))]
 pub const FALLBACK_HUD_HOTKEY: &str = "CommandOrControl+Shift+Space";
 
 fn hotkey_file() -> std::path::PathBuf {
@@ -83,6 +89,9 @@ pub fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
     .position(x, y)
     .inner_size(w, h)
     .visible(true);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.visible_on_all_workspaces(true);
 
     match builder.build() {
         Ok(win) => Some((win, true)),

@@ -140,6 +140,9 @@ struct EqSpectrumSource<S> {
     vis_active: Arc<AtomicBool>,
     spectrum: Arc<Mutex<SpectrumBuffer>>,
     mono_acc: f32,
+    chunk: [f32; 256],
+    chunk_len: usize,
+    eq_countdown: u16,
 }
 
 impl<S> EqSpectrumSource<S>
@@ -169,6 +172,9 @@ where
             vis_active,
             spectrum,
             mono_acc: 0.0,
+            chunk: [0.0; 256],
+            chunk_len: 0,
+            eq_countdown: 0,
         };
         s.refresh_coeffs();
         s
@@ -200,7 +206,12 @@ where
     fn next(&mut self) -> Option<f32> {
         let sample = self.inner.next()?;
         if self.ch_idx == 0 {
-            self.refresh_coeffs();
+            if self.eq_countdown == 0 {
+                self.refresh_coeffs();
+                self.eq_countdown = 128;
+            } else {
+                self.eq_countdown -= 1;
+            }
         }
 
         let mut out = sample;
@@ -217,14 +228,23 @@ where
             if self.ch_idx + 1 >= self.channels {
                 let mono = self.mono_acc / self.channels as f32;
                 self.mono_acc = 0.0;
-                if let Ok(mut spec) = self.spectrum.try_lock() {
-                    let p = spec.pos;
-                    spec.ring[p] = mono;
-                    spec.pos = (p + 1) % FFT_SIZE;
+                self.chunk[self.chunk_len] = mono;
+                self.chunk_len += 1;
+                if self.chunk_len >= self.chunk.len() {
+                    if let Ok(mut spec) = self.spectrum.try_lock() {
+                        let mut p = spec.pos;
+                        for &s in &self.chunk[..self.chunk_len] {
+                            spec.ring[p] = s;
+                            p = (p + 1) % FFT_SIZE;
+                        }
+                        spec.pos = p;
+                    }
+                    self.chunk_len = 0;
                 }
             }
         } else {
             self.mono_acc = 0.0;
+            self.chunk_len = 0;
         }
 
         self.ch_idx = (self.ch_idx + 1) % self.channels;
@@ -276,6 +296,7 @@ pub struct NativeAudioEngine {
     state: Arc<RwLock<AudioPlayerState>>,
     eq_shared: Arc<RwLock<SharedEq>>,
     vis_active: Arc<AtomicBool>,
+    vis_targets: Arc<RwLock<Vec<String>>>,
     quality: Arc<RwLock<Quality>>,
     load_gen: Arc<AtomicU64>,
     ended_callback: Arc<RwLock<Option<Box<dyn Fn() + Send + Sync>>>>,
@@ -300,6 +321,7 @@ impl NativeAudioEngine {
             generation: 0,
         }));
         let vis_active = Arc::new(AtomicBool::new(false));
+        let vis_targets = Arc::new(RwLock::new(Vec::<String>::new()));
         let spectrum = Arc::new(Mutex::new(SpectrumBuffer {
             ring: [0.0; FFT_SIZE],
             pos: 0,
@@ -316,6 +338,7 @@ impl NativeAudioEngine {
         let t_state = Arc::clone(&state);
         let t_eq = Arc::clone(&eq_shared);
         let t_vis = Arc::clone(&vis_active);
+        let t_vis_targets = Arc::clone(&vis_targets);
         let t_spec = Arc::clone(&spectrum);
         let t_ended_cb = Arc::clone(&ended_callback);
         let t_app = app.clone();
@@ -515,10 +538,10 @@ impl NativeAudioEngine {
                     }
                 }
 
-                // Compute 72-bar spectrum ONLY when UI visualizer is open & visible
+                // Compute 72-bar spectrum ONLY when UI visualizer is open & visible (40ms = 25Hz targeted emit)
                 if t_vis.load(Ordering::Relaxed)
                     && has_active_track
-                    && last_vis.elapsed() >= Duration::from_millis(32)
+                    && last_vis.elapsed() >= Duration::from_millis(40)
                 {
                     last_vis = std::time::Instant::now();
                     let is_playing = t_state.read().map(|s| s.playing).unwrap_or(false);
@@ -550,7 +573,11 @@ impl NativeAudioEngine {
                             smoothed[i] = boosted.max(smoothed[i] * 0.85);
                             bars.push((smoothed[i] * 255.0).round() as u8);
                         }
-                        let _ = t_app.emit("player:spectrum", bars);
+                        if let Ok(targets) = t_vis_targets.read() {
+                            for target in targets.iter() {
+                                let _ = t_app.emit_to(target.as_str(), "player:spectrum", &bars);
+                            }
+                        }
                     }
                 }
             }
@@ -561,6 +588,7 @@ impl NativeAudioEngine {
             state,
             eq_shared,
             vis_active,
+            vis_targets,
             quality,
             load_gen,
             ended_callback,
@@ -588,6 +616,14 @@ impl NativeAudioEngine {
 
     pub fn get_quality(&self) -> Quality {
         self.quality.read().map(|g| *g).unwrap_or(Quality::Hq)
+    }
+
+    pub fn set_visualizer_targets(&self, targets: Vec<String>) {
+        let any = !targets.is_empty();
+        if let Ok(mut g) = self.vis_targets.write() {
+            *g = targets;
+        }
+        self.vis_active.store(any, Ordering::Relaxed);
     }
 
     pub fn set_visualizer_active(&self, active: bool) {
