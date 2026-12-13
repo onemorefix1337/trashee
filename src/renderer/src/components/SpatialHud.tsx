@@ -139,6 +139,9 @@ export default function SpatialHud({
   const prevVolumeRef = useRef(1)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lyricsViewportRef = useRef<HTMLDivElement>(null)
+  const lyricsTrackRef = useRef<HTMLDivElement>(null)
+  const lyricLineRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), CLOCK_TICK_MS)
@@ -346,17 +349,19 @@ export default function SpatialHud({
     return activeLine(syncedLines, position + LYRIC_LEAD_SECONDS)
   }, [syncedLines, position])
 
-  const visibleLyrics = useMemo(() => {
-    if (!syncedLines || syncedLines.length === 0) return []
-    const anchor = Math.max(0, activeLyricIdx)
-    const start = Math.max(0, anchor - 2)
-    const end = Math.min(syncedLines.length, anchor + 5)
-    return syncedLines.slice(start, end).map((line, offset) => ({
-      line,
-      idx: start + offset,
-      distance: start + offset - activeLyricIdx
-    }))
-  }, [syncedLines, activeLyricIdx])
+  useEffect(() => {
+    if (view !== 'ambient' || !syncedLines || syncedLines.length === 0) return
+    lyricLineRefs.current.length = syncedLines.length
+    const vp = lyricsViewportRef.current
+    const tr = lyricsTrackRef.current
+    if (!vp || !tr) return
+    const idx = Math.max(0, activeLyricIdx)
+    const el = lyricLineRefs.current[idx]
+    if (!el) return
+    const center = el.offsetTop + el.offsetHeight * 0.5
+    const y = Math.round(vp.clientHeight * 0.38 - center)
+    tr.style.transform = `translate3d(0, ${y}px, 0)`
+  }, [activeLyricIdx, view, syncedLines])
 
   const currentLyricWhisper =
     syncedLines && activeLyricIdx >= 0 ? syncedLines[activeLyricIdx]?.text || '' : ''
@@ -1113,9 +1118,20 @@ export default function SpatialHud({
                       <WaveIcon size={12} />
                       <span>{wave ? 'Моя волна' : 'Яндекс Музыка'}</span>
                     </div>
-                    {currentLyricWhisper && (
-                      <div className="hud-lyric-whisper">{currentLyricWhisper}</div>
-                    )}
+                    <AnimatePresence mode="wait">
+                      {currentLyricWhisper && (
+                        <motion.div
+                          key={`${track?.id ?? 't'}-${activeLyricIdx}`}
+                          className="hud-lyric-whisper"
+                          initial={{ opacity: 0, y: 7 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -7 }}
+                          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                        >
+                          {currentLyricWhisper}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
 
@@ -1288,25 +1304,45 @@ export default function SpatialHud({
                   </div>
                 </div>
 
-                {visibleLyrics.length > 0 ? (
-                  <div className="hud-ambient-lyrics" aria-label="Текст песни">
-                    {visibleLyrics.map(({ line, idx, distance }) => {
-                      const abs = Math.abs(distance)
-                      const isCur = distance === 0
-                      return (
-                        <button
-                          type="button"
-                          key={`${idx}-${line.time}`}
-                          className={`hud-lyric-line${isCur ? ' current' : ''}${distance < 0 ? ' past' : ''}`}
-                          style={{
-                            opacity: isCur ? 1 : Math.max(0.24, 0.62 - abs * 0.14)
-                          }}
-                          onClick={() => seek(line.time)}
-                        >
-                          {line.text || '♪'}
-                        </button>
-                      )
-                    })}
+                {syncedLines && syncedLines.length > 0 ? (
+                  <div
+                    ref={lyricsViewportRef}
+                    className="hud-ambient-lyrics"
+                    aria-label="Текст песни"
+                  >
+                    <div ref={lyricsTrackRef} className="hud-lyrics-track">
+                      {syncedLines.map((line, idx) => {
+                        const distance = activeLyricIdx < 0 ? idx : idx - activeLyricIdx
+                        const abs = Math.abs(distance)
+                        const isCur = idx === activeLyricIdx
+                        const opacity =
+                          activeLyricIdx < 0
+                            ? 0.45
+                            : isCur
+                              ? 1
+                              : distance === 1
+                                ? 0.62
+                                : abs === 1
+                                  ? 0.48
+                                  : abs === 2
+                                    ? 0.3
+                                    : 0.16
+                        return (
+                          <button
+                            type="button"
+                            key={`${idx}-${line.time}`}
+                            ref={(el) => {
+                              lyricLineRefs.current[idx] = el
+                            }}
+                            className={`hud-lyric-line${isCur ? ' current' : ''}${distance < 0 ? ' past' : ''}`}
+                            style={{ opacity }}
+                            onClick={() => seek(line.time)}
+                          >
+                            {line.text || '♪'}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
                 ) : (
                   <div className="hud-ambient-upnext">

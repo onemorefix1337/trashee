@@ -1413,12 +1413,32 @@ html[data-platform='darwin'] .hud-root {
 }
 
 .hud-ambient-lyrics {
+  position: relative;
+  height: clamp(220px, 34vh, 330px);
+  overflow: hidden;
+  padding: 6px 0;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 80%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 18%,
+    #000 80%,
+    transparent 100%
+  );
+}
+
+.hud-lyrics-track {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 8px 0;
-  max-height: 36vh;
-  overflow: hidden;
+  will-change: transform;
+  transition: transform 0.54s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .hud-lyric-line {
@@ -1430,21 +1450,23 @@ html[data-platform='darwin'] .hud-root {
   font-weight: 600;
   line-height: 1.24;
   letter-spacing: -0.02em;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.88);
   cursor: pointer;
   transform-origin: left center;
   transition:
-    opacity 0.36s ease,
-    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.42s ease,
+    color 0.42s ease,
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    text-shadow 0.42s ease;
 }
 
 .hud-lyric-line:hover {
-  opacity: 0.95 !important;
+  opacity: 0.96 !important;
 }
 
 .hud-lyric-line.current {
   color: #ffffff;
-  transform: scale(1.04);
+  transform: scale(1.045) translateX(6px);
   text-shadow:
     0 0 28px rgba(var(--hud-accent), 0.7),
     0 4px 16px rgba(0, 0, 0, 0.6);

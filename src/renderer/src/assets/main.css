@@ -2259,8 +2259,17 @@ html[data-hidden='true'] *::after {
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.02em;
+  color: rgba(244, 244, 248, 0.86);
   transform-origin: left center;
   cursor: pointer;
+  transition: color 0.38s ease, text-shadow 0.38s ease;
+}
+.lyric-line.active {
+  color: #ffffff;
+  text-shadow: 0 0 24px rgb(var(--accent) / 0.42);
+}
+.lyric-line.past {
+  color: rgba(244, 244, 248, 0.65);
 }
 .lyric-line.gap {
   font-size: 20px;

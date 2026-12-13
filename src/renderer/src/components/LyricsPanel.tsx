@@ -41,8 +41,14 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const lines = lyrics?.synced ?? null
   const active = usePlayer((s) => (lines ? activeLine(lines, s.position + LYRIC_LEAD_SECONDS) : -1))
 
+  const scrollRaf = useRef(0)
+
   useEffect(() => {
-    box.current?.scrollTo({ top: 0 })
+    if (scrollRaf.current) {
+      cancelAnimationFrame(scrollRaf.current)
+      scrollRaf.current = 0
+    }
+    if (box.current) box.current.scrollTop = 0
     pausedUntil.current = 0
   }, [track.id])
 
@@ -50,14 +56,45 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
     const container = box.current
     const line = lineRefs.current[active]
     if (!container || !line || active < 0 || Date.now() < pausedUntil.current) return
-    container.scrollTo({
-      top: line.offsetTop - container.clientHeight / 2 + line.clientHeight / 2,
-      behavior: 'smooth'
-    })
+
+    if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current)
+    const targetTop = Math.max(
+      0,
+      line.offsetTop - container.clientHeight / 2 + line.clientHeight / 2
+    )
+    const startTop = container.scrollTop
+    const delta = targetTop - startTop
+    if (Math.abs(delta) < 1) return
+
+    const durationMs = 460
+    const startMs = performance.now()
+    const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3)
+
+    const step = (now: number): void => {
+      const p = Math.min(1, (now - startMs) / durationMs)
+      container.scrollTop = startTop + delta * easeOutCubic(p)
+      if (p < 1) {
+        scrollRaf.current = requestAnimationFrame(step)
+      } else {
+        scrollRaf.current = 0
+      }
+    }
+    scrollRaf.current = requestAnimationFrame(step)
+
+    return () => {
+      if (scrollRaf.current) {
+        cancelAnimationFrame(scrollRaf.current)
+        scrollRaf.current = 0
+      }
+    }
   }, [active])
 
   const pauseFollowing = (): void => {
     pausedUntil.current = Date.now() + USER_SCROLL_PAUSE_MS
+    if (scrollRaf.current) {
+      cancelAnimationFrame(scrollRaf.current)
+      scrollRaf.current = 0
+    }
   }
 
   let body: JSX.Element
@@ -87,23 +124,30 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   } else if (lines) {
     body = (
       <>
-        {lines.map((line, i) => (
-          <motion.p
-            key={i}
-            ref={(element) => {
-              lineRefs.current[i] = element
-            }}
-            className={`lyric-line${i === active ? ' active' : ''}${line.text ? '' : ' gap'}`}
-            animate={{
-              opacity: active < 0 ? 0.45 : opacityFor(Math.abs(i - active)),
-              scale: i === active ? 1.03 : 1
-            }}
-            transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
-            onClick={() => seek(line.time)}
-          >
-            {line.text || '♪'}
-          </motion.p>
-        ))}
+        {lines.map((line, i) => {
+          const isCur = i === active
+          const distance = active < 0 ? 1 : Math.abs(i - active)
+          const targetOpacity =
+            active < 0 ? 0.45 : isCur ? 1 : i === active + 1 ? 0.64 : opacityFor(distance)
+          return (
+            <motion.p
+              key={i}
+              ref={(element) => {
+                lineRefs.current[i] = element
+              }}
+              className={`lyric-line${isCur ? ' active' : ''}${i < active ? ' past' : ''}${line.text ? '' : ' gap'}`}
+              animate={{
+                opacity: targetOpacity,
+                scale: isCur ? 1.045 : 1,
+                x: isCur ? 6 : 0
+              }}
+              transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+              onClick={() => seek(line.time)}
+            >
+              {line.text || '♪'}
+            </motion.p>
+          )
+        })}
       </>
     )
   } else if (lyrics.text) {
