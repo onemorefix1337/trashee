@@ -12,6 +12,7 @@ mod storage;
 mod tray;
 mod types;
 mod update;
+mod voice;
 mod yandex;
 
 use audio::NativeAudioEngine;
@@ -21,6 +22,9 @@ use media_controls::OsMediaControls;
 use mini::{MiniConfig, MiniManager, MiniTrack};
 use offline::OfflineLibrary;
 use update::{UpdateManager, UpdateState};
+use voice::{
+    VoiceConfig, VoiceConfigPatch, VoiceListenResult, VoiceManager, VoiceModelState, VoiceModels,
+};
 use queue::{QueueSnapshot, ShufflePass, WaveState};
 use reqwest::Client;
 use souvlaki::MediaControlEvent;
@@ -92,6 +96,7 @@ pub struct AppState {
     media: OsMediaControls,
     mini: MiniManager,
     updater: UpdateManager,
+    voice: VoiceManager,
     snapshot: RwLock<QueueSnapshot>,
     shuffle_pass: std::sync::Mutex<Option<ShufflePass>>,
     hud_hotkey: std::sync::Mutex<String>,
@@ -1204,7 +1209,146 @@ fn update_open_file(state: State<'_, AppState>) {
 #[tauri::command]
 fn update_quit(app: AppHandle, state: State<'_, AppState>) {
     state.quitting.store(true, Ordering::SeqCst);
+    state.voice.stop(&app);
     app.exit(0);
+}
+
+#[tauri::command]
+fn voice_models_get(state: State<'_, AppState>) -> VoiceModels {
+    state.voice.get_models()
+}
+
+#[tauri::command]
+async fn voice_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+) -> Result<VoiceModelState, String> {
+    Ok(state.voice.download(&app, &state.http, &kind).await)
+}
+
+#[tauri::command]
+fn voice_cancel_download(app: AppHandle, state: State<'_, AppState>, kind: String) {
+    state.voice.cancel_download(&app, &kind);
+}
+
+#[tauri::command]
+fn voice_remove_model(app: AppHandle, state: State<'_, AppState>, kind: String) -> VoiceModels {
+    state.voice.remove_model(&app, &kind)
+}
+
+#[tauri::command]
+async fn voice_listen(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    on: bool,
+    config: Option<VoiceConfig>,
+) -> Result<VoiceListenResult, String> {
+    if !on {
+        let h = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            h.state::<AppState>().voice.stop(&h);
+        });
+        return Ok(VoiceListenResult {
+            ok: true,
+            error: None,
+        });
+    }
+
+    if let Some(cfg) = config {
+        state.voice.replace_config(cfg);
+    }
+
+    if app.get_webview_window(voice::VOICE_WINDOW_LABEL).is_some() {
+        let cfg = state.voice.get_config();
+        let _ = app.emit_to(voice::VOICE_WINDOW_LABEL, "voice:config", cfg);
+        let _ = app.emit_to(
+            tray::MAIN_WINDOW_LABEL,
+            "voice:event",
+            serde_json::json!({ "kind": "listening" }),
+        );
+        return Ok(VoiceListenResult {
+            ok: true,
+            error: None,
+        });
+    }
+
+    let (tx, rx) = oneshot::channel::<Result<(), String>>();
+    let h = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || {
+        let _ = tx.send(voice::ensure_voice_window(&h));
+    }) {
+        return Ok(VoiceListenResult {
+            ok: false,
+            error: Some(format!("Не удалось открыть окно микрофона: {e}")),
+        });
+    }
+
+    match rx.await {
+        Ok(Ok(())) => Ok(VoiceListenResult {
+            ok: true,
+            error: None,
+        }),
+        Ok(Err(err)) => Ok(VoiceListenResult {
+            ok: false,
+            error: Some(err),
+        }),
+        Err(_) => Ok(VoiceListenResult {
+            ok: false,
+            error: Some("Окно микрофона не ответило".to_string()),
+        }),
+    }
+}
+
+#[tauri::command]
+fn voice_config_set(app: AppHandle, state: State<'_, AppState>, config: VoiceConfigPatch) {
+    state.voice.set_config(&app, config);
+}
+
+#[tauri::command]
+fn voice_config_get(state: State<'_, AppState>) -> VoiceConfig {
+    state.voice.get_config()
+}
+
+#[tauri::command]
+fn voice_model_bytes(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let bytes = state.voice.read_model_bytes("speech", 0)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn voice_speaker_model_bytes(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let bytes = state.voice.read_model_bytes("speaker", 0)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn voice_speaker_runtime_bytes(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let bytes = state.voice.read_model_bytes("speaker", 1)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn voice_report(app: AppHandle, event: serde_json::Value) {
+    let _ = app.emit_to(tray::MAIN_WINDOW_LABEL, "voice:event", event);
+}
+
+#[tauri::command]
+fn voice_profile_get(state: State<'_, AppState>) -> Option<serde_json::Value> {
+    state.voice.read_profile()
+}
+
+#[tauri::command]
+fn voice_profile_save(
+    state: State<'_, AppState>,
+    profile: serde_json::Value,
+) -> Option<serde_json::Value> {
+    state.voice.save_profile(profile)
+}
+
+#[tauri::command]
+fn voice_profile_delete(state: State<'_, AppState>) {
+    state.voice.delete_profile();
 }
 
 #[tauri::command]
@@ -1239,11 +1383,13 @@ fn window_is_maximized(app: AppHandle) -> bool {
 fn window_close(app: AppHandle, state: State<'_, AppState>) {
     if state.close_to_tray.load(Ordering::SeqCst) && !state.quitting.load(Ordering::SeqCst) {
         state.audio.set_visualizer_active(false);
+        state.voice.stop(&app);
         if let Some(win) = app.get_webview_window(tray::MAIN_WINDOW_LABEL) {
             let _ = win.destroy();
         }
     } else {
         state.quitting.store(true, Ordering::SeqCst);
+        state.voice.stop(&app);
         app.exit(0);
     }
 }
@@ -1485,6 +1631,7 @@ pub fn run() {
                 media,
                 mini: MiniManager::new(),
                 updater: UpdateManager::new(),
+                voice: VoiceManager::new(),
                 snapshot: RwLock::new(QueueSnapshot::default()),
                 shuffle_pass: std::sync::Mutex::new(None),
                 hud_hotkey: std::sync::Mutex::new(active_hotkey),
@@ -1523,7 +1670,9 @@ pub fn run() {
                     });
                 }
                 "quit" => {
-                    app.state::<AppState>().quitting.store(true, Ordering::SeqCst);
+                    let st = app.state::<AppState>();
+                    st.quitting.store(true, Ordering::SeqCst);
+                    st.voice.stop(app);
                     app.exit(0);
                 }
                 _ => {}
@@ -1567,6 +1716,10 @@ pub fn run() {
                     window.app_handle().state::<AppState>().mini.on_closed(window.app_handle());
                 }
             } else if window.label() == tray::MAIN_WINDOW_LABEL {
+                if let WindowEvent::Destroyed = event {
+                    let h = window.app_handle();
+                    h.state::<AppState>().voice.stop(h);
+                }
                 if let WindowEvent::CloseRequested { .. } = event {
                     let st = window.app_handle().state::<AppState>();
                     if st.close_to_tray.load(Ordering::SeqCst)
@@ -1654,6 +1807,20 @@ pub fn run() {
             update_reveal,
             update_open_file,
             update_quit,
+            voice_models_get,
+            voice_download,
+            voice_cancel_download,
+            voice_remove_model,
+            voice_listen,
+            voice_config_set,
+            voice_config_get,
+            voice_model_bytes,
+            voice_speaker_model_bytes,
+            voice_speaker_runtime_bytes,
+            voice_report,
+            voice_profile_get,
+            voice_profile_save,
+            voice_profile_delete,
             track_download,
             app_reveal,
             discord_available,

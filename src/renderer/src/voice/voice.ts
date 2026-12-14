@@ -1,6 +1,51 @@
-import { interpret, type VoiceConfig } from '../../../shared/voice'
+import { invoke } from '@tauri-apps/api/core'
+import { listen as tauriListen } from '@tauri-apps/api/event'
+import { interpret, type VoiceConfig, type VoiceEvent } from '../../../shared/voice'
 import { startRecognizer, type Recognizer, type Utterance } from '../lib/voice-recognizer'
 import { loadSpeakerEngine, type SpeakerEngine } from '../lib/voice-speaker'
+
+interface VoiceWindowBridge {
+  config: () => Promise<VoiceConfig>
+  onConfig: (callback: (config: VoiceConfig) => void) => () => void
+  modelBytes: () => Promise<Uint8Array | null>
+  speakerPack: () => Promise<{ model: Uint8Array; runtime: Uint8Array } | null>
+  report: (event: VoiceEvent) => void
+}
+
+const voiceBridge: VoiceWindowBridge = window.voice ?? {
+  config: () => invoke<VoiceConfig>('voice_config_get'),
+  onConfig: (callback) => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    void tauriListen<VoiceConfig>('voice:config', (ev) => {
+      if (!cancelled) callback(ev.payload)
+    }).then((fn) => {
+      if (cancelled) fn()
+      else unlisten = fn
+    })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
+  },
+  modelBytes: () =>
+    invoke<ArrayBuffer>('voice_model_bytes')
+      .then((buf) => new Uint8Array(buf))
+      .catch(() => null),
+  speakerPack: () =>
+    Promise.all([
+      invoke<ArrayBuffer>('voice_speaker_model_bytes'),
+      invoke<ArrayBuffer>('voice_speaker_runtime_bytes')
+    ])
+      .then(([model, runtime]) => ({
+        model: new Uint8Array(model),
+        runtime: new Uint8Array(runtime)
+      }))
+      .catch(() => null),
+  report: (event) => {
+    void invoke('voice_report', { event })
+  }
+}
 
 /** A sample of the user's voice for learning it has to be at least this long ("Пауза" said quickly is about this). */
 const MIN_SAMPLE_SECONDS = 0.5
@@ -19,7 +64,7 @@ const friendly = (error: unknown): string => {
 
 /** The voice model is loaded the first time it is needed, and only once. */
 function speakerEngine(): Promise<SpeakerEngine | null> {
-  speaker ??= window.voice
+  speaker ??= voiceBridge
     .speakerPack()
     .then((pack) => {
       // Not downloaded yet: ask again next time instead of remembering that there is none.
@@ -28,7 +73,7 @@ function speakerEngine(): Promise<SpeakerEngine | null> {
     })
     .catch((error: unknown) => {
       speaker = null
-      window.voice.report({
+      voiceBridge.report({
         kind: 'error',
         message: `Модель голоса не загрузилась: ${friendly(error)}`
       })
@@ -45,8 +90,7 @@ async function onUtterance({ text, words, audio }: Utterance): Promise<void> {
   if (current.mode === 'enroll') {
     if (seconds < MIN_SAMPLE_SECONDS) return
     const embedding = await (await speakerEngine())?.embed(audio)
-    if (embedding)
-      window.voice.report({ kind: 'sample', embedding: Array.from(embedding), seconds })
+    if (embedding) voiceBridge.report({ kind: 'sample', embedding: Array.from(embedding), seconds })
     return
   }
 
@@ -59,7 +103,7 @@ async function onUtterance({ text, words, audio }: Utterance): Promise<void> {
     const vector = await (await speakerEngine())?.embed(audio)
     embedding = vector ? Array.from(vector) : null
   }
-  window.voice.report({ kind: 'heard', text, words, embedding, seconds })
+  voiceBridge.report({ kind: 'heard', text, words, embedding, seconds })
 }
 
 async function apply(next: VoiceConfig): Promise<void> {
@@ -69,7 +113,7 @@ async function apply(next: VoiceConfig): Promise<void> {
   if (before.sensitivity !== next.sensitivity) recognizer.setSensitivity(next.sensitivity)
   if (before.noiseSuppression !== next.noiseSuppression) {
     await recognizer.setNoiseSuppression(next.noiseSuppression).catch((error: unknown) => {
-      window.voice.report({ kind: 'error', message: friendly(error) })
+      voiceBridge.report({ kind: 'error', message: friendly(error) })
     })
   }
   if ((next.checkSpeaker || next.mode === 'enroll') && !speaker) void speakerEngine()
@@ -78,10 +122,10 @@ async function apply(next: VoiceConfig): Promise<void> {
 /** Starts listening as soon as the page loads, and tells the app how it went. */
 async function listen(): Promise<void> {
   try {
-    config = await window.voice.config()
+    config = await voiceBridge.config()
     if (!config) throw new Error('Нет настроек')
-    window.voice.onConfig((next) => void apply(next))
-    const model = await window.voice.modelBytes()
+    voiceBridge.onConfig((next) => void apply(next))
+    const model = await voiceBridge.modelBytes()
     if (!model) throw new Error('Модель не найдена')
     if (config.checkSpeaker || config.mode === 'enroll') void speakerEngine()
     recognizer = await startRecognizer({
@@ -89,12 +133,12 @@ async function listen(): Promise<void> {
       sensitivity: config.sensitivity,
       noiseSuppression: config.noiseSuppression,
       onUtterance: (utterance) => void onUtterance(utterance),
-      onLevel: (level, threshold) => window.voice.report({ kind: 'level', level, threshold }),
-      onFailure: (message) => window.voice.report({ kind: 'error', message })
+      onLevel: (level, threshold) => voiceBridge.report({ kind: 'level', level, threshold }),
+      onFailure: (message) => voiceBridge.report({ kind: 'error', message })
     })
-    window.voice.report({ kind: 'listening' })
+    voiceBridge.report({ kind: 'listening' })
   } catch (error) {
-    window.voice.report({ kind: 'error', message: friendly(error) })
+    voiceBridge.report({ kind: 'error', message: friendly(error) })
   }
 }
 

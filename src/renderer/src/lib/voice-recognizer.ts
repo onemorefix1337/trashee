@@ -125,6 +125,9 @@ export async function startRecognizer(options: Options): Promise<Recognizer> {
       })
       // A context at the recognizer's own rate: the browser converts what the microphone gives.
       const context = new AudioContext({ sampleRate: GATE_SAMPLE_RATE })
+      if (context.state === 'suspended') {
+        await context.resume()
+      }
       const close = (): void => {
         stream.getTracks().forEach((track) => track.stop())
         void context.close().catch(() => undefined)

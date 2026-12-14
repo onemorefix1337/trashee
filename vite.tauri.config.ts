@@ -41,7 +41,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve('src/renderer/index.html'),
-        mini: resolve('src/renderer/mini.html')
+        mini: resolve('src/renderer/mini.html'),
+        voice: resolve('src/renderer/voice.html')
       }
     }
   }

@@ -20,8 +20,15 @@ import type {
   WaveEvent
 } from '../../../shared/types'
 import type { PresenceInfo } from '../../../shared/discord'
-import { type AppInfo, type UpdateState } from '../../../shared/update'
-import { initialModelState } from '../../../shared/voice'
+import type { AppInfo, UpdateState } from '../../../shared/update'
+import type {
+  SpeakerProfile,
+  VoiceConfig,
+  VoiceEvent,
+  VoiceModelKind,
+  VoiceModels,
+  VoiceModelState
+} from '../../../shared/voice'
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -173,24 +180,26 @@ export function installTauriBridge(): void {
     ): Promise<void> =>
       invoke('ym_wave_feedback', { sessionId, batchId, eventType, trackId, playedSeconds }),
 
-    // Voice & Sync stubs (can be bridged to native Rust plugins later)
-    voiceModels: async () => ({
-      speech: initialModelState('speech'),
-      speaker: initialModelState('speaker')
-    }),
-    voiceDownload: async (kind) => initialModelState(kind),
-    voiceCancelDownload: async () => {},
-    voiceRemoveModel: async () => ({
-      speech: initialModelState('speech'),
-      speaker: initialModelState('speaker')
-    }),
-    onVoiceModels: noopUnsub,
-    voiceListen: async () => ({ ok: false, error: 'Голосовое управление скоро в Rust-версии' }),
-    voiceConfig: () => {},
-    onVoiceEvent: noopUnsub,
-    voiceProfile: async () => null,
-    voiceSaveProfile: async () => null,
-    voiceDeleteProfile: async () => {},
+    voiceModels: (): Promise<VoiceModels> => invoke('voice_models_get'),
+    voiceDownload: (kind: VoiceModelKind): Promise<VoiceModelState> =>
+      invoke('voice_download', { kind }),
+    voiceCancelDownload: (kind: VoiceModelKind): Promise<void> =>
+      invoke('voice_cancel_download', { kind }),
+    voiceRemoveModel: (kind: VoiceModelKind): Promise<VoiceModels> =>
+      invoke('voice_remove_model', { kind }),
+    onVoiceModels: (cb: (models: VoiceModels) => void): (() => void) =>
+      onTauriEvent<VoiceModels>('voice:models', cb),
+    voiceListen: (on: boolean, config?: VoiceConfig): Promise<{ ok: boolean; error?: string }> =>
+      invoke('voice_listen', { on, config: config ?? null }),
+    voiceConfig: (config: Partial<VoiceConfig>): void => {
+      void invoke('voice_config_set', { config })
+    },
+    onVoiceEvent: (cb: (event: VoiceEvent) => void): (() => void) =>
+      onTauriEvent<VoiceEvent>('voice:event', cb),
+    voiceProfile: (): Promise<SpeakerProfile | null> => invoke('voice_profile_get'),
+    voiceSaveProfile: (profile: SpeakerProfile): Promise<SpeakerProfile | null> =>
+      invoke('voice_profile_save', { profile }),
+    voiceDeleteProfile: (): Promise<void> => invoke('voice_profile_delete'),
 
     syncEnable: async () => ({
       enabled: false,
