@@ -38,6 +38,7 @@ import { connectVoice } from './store/voice'
 import { connectUpdates, useAppInfo } from './store/update'
 import Ambient from './components/Ambient'
 import BackButton from './components/BackButton'
+import BootSplash from './components/BootSplash'
 import CollectionPage from './components/CollectionPage'
 import LibraryPage from './components/LibraryPage'
 import { MonitorScreenIcon } from './components/Icons'
@@ -301,6 +302,13 @@ export default function App(): JSX.Element {
   const uiMode = useUiMode()
   const [windowAction, setWindowAction] = useState<'idle' | WindowTransitionMode>('idle')
   const [maximized, setMaximized] = useState(false)
+  const [bootPhase, setBootPhase] = useState<'splash' | 'expanding' | 'done'>(() =>
+    uiMode === 'hud' ||
+    (window as Window & { __TRASHEE_SKIP_SPLASH__?: boolean }).__TRASHEE_SKIP_SPLASH__ === true
+      ? 'done'
+      : 'splash'
+  )
+  const [minIntroDone, setMinIntroDone] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const frameControls = useAnimationControls()
   const actionStartRef = useRef(0)
@@ -375,6 +383,30 @@ export default function App(): JSX.Element {
   const collapsed = useSettings((s) => s.sidebarCollapsed)
   const visualizer = useSettings((s) => s.visualizer)
   const motionLevel = useSettings((s) => s.motion)
+  const sessionReady = account !== undefined || offline
+  const showBootSplash = uiMode !== 'hud' && bootPhase === 'splash'
+  const isBooting = uiMode !== 'hud' && bootPhase !== 'done'
+
+  useEffect(() => {
+    if (uiMode === 'hud' || bootPhase !== 'splash') return
+    const delay = motionLevel === 'off' ? 120 : 1080
+    const timer = window.setTimeout(() => setMinIntroDone(true), delay)
+    return () => window.clearTimeout(timer)
+  }, [uiMode, bootPhase, motionLevel])
+
+  useEffect(() => {
+    if (uiMode === 'hud' || bootPhase !== 'splash' || !sessionReady || !minIntroDone) return
+    const raf = window.requestAnimationFrame(() => {
+      setBootPhase(motionLevel === 'off' ? 'done' : 'expanding')
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [uiMode, bootPhase, sessionReady, minIntroDone, motionLevel])
+
+  useEffect(() => {
+    if (bootPhase !== 'expanding') return
+    const timer = window.setTimeout(() => setBootPhase('done'), 700)
+    return () => window.clearTimeout(timer)
+  }, [bootPhase])
 
   useAccent()
   useSettingsEffects()
@@ -633,21 +665,29 @@ export default function App(): JSX.Element {
         initial={{ opacity: 0, scale: 0.95, y: 14, filter: 'blur(8px)' }}
         animate={frameControls}
       >
-        <div ref={shellRef} className={`window-shell${maximized ? ' maximized' : ''}`}>
-          {showFloatingControls && (
-            <WindowControls
-              floating
-              maximized={maximized}
-              disabled={windowAction !== 'idle'}
-              onMinimize={() => startWindowAction('minimizing')}
-              onToggleMaximize={handleToggleMaximize}
-              onClose={() => startWindowAction('closing')}
-            />
-          )}
-          <AnimatePresence mode="wait">{screen}</AnimatePresence>
-          <PlaylistPicker />
-          <ShareDialog />
-          <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+        <div
+          ref={shellRef}
+          className={`window-shell${maximized ? ' maximized' : ''}${isBooting ? ' boot-animating' : ''}${showBootSplash ? ' boot-compact' : ''}`}
+        >
+          <div
+            className={`boot-stage${isBooting ? ' is-booting' : ''}${showBootSplash ? ' is-hidden' : ''}`}
+          >
+            {showFloatingControls && (
+              <WindowControls
+                floating
+                maximized={maximized}
+                disabled={windowAction !== 'idle'}
+                onMinimize={() => startWindowAction('minimizing')}
+                onToggleMaximize={handleToggleMaximize}
+                onClose={() => startWindowAction('closing')}
+              />
+            )}
+            <AnimatePresence mode="wait">{screen}</AnimatePresence>
+            <PlaylistPicker />
+            <ShareDialog />
+            <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+          </div>
+          <AnimatePresence>{showBootSplash && <BootSplash />}</AnimatePresence>
         </div>
       </motion.div>
       {windowAction !== 'idle' && (

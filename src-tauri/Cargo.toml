@@ -1,6 +1,6 @@
 [package]
 name = "trashee"
-version = "1.3.2"
+version = "1.3.3"
 description = "Неофициальный кроссплатформенный клиент Яндекс Музыки"
 authors = ["trashee"]
 edition = "2021"

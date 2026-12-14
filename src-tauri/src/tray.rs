@@ -1,10 +1,14 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const MAIN_WINDOW_LABEL: &str = "main";
+static INITIAL_SPLASH_SHOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn show_or_recreate_main_window(app: &AppHandle) {
+    let skip_splash = INITIAL_SPLASH_SHOWN.swap(true, Ordering::SeqCst);
+
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         let _ = win.unminimize();
         let _ = win.show();
@@ -12,12 +16,19 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
         return;
     }
 
+    let init_script = if skip_splash {
+        "window.__TRASHEE_SKIP_SPLASH__ = true;"
+    } else {
+        "window.__TRASHEE_SKIP_SPLASH__ = false;"
+    };
+
     #[allow(unused_mut)]
     let mut builder = WebviewWindowBuilder::new(
         app,
         MAIN_WINDOW_LABEL,
         WebviewUrl::App("index.html".into()),
     )
+    .initialization_script(init_script)
     .title("trashee")
     .inner_size(1160.0, 760.0)
     .min_inner_size(820.0, 580.0)
