@@ -3,6 +3,9 @@ import { listen as tauriListen } from '@tauri-apps/api/event'
 import { interpret, type VoiceConfig, type VoiceEvent } from '../../../shared/voice'
 import { startRecognizer, type Recognizer, type Utterance } from '../lib/voice-recognizer'
 import { loadSpeakerEngine, type SpeakerEngine } from '../lib/voice-speaker'
+import { installWebviewGuard } from '../lib/webview-guard'
+
+installWebviewGuard()
 
 interface VoiceWindowBridge {
   config: () => Promise<VoiceConfig>

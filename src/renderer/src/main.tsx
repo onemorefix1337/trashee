@@ -1,5 +1,6 @@
 import './assets/main.css'
 import { installTauriBridge } from './lib/tauri-bridge'
+import { installWebviewGuard } from './lib/webview-guard'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -7,6 +8,7 @@ import App from './App'
 import HudOverlay from './components/HudOverlay'
 
 installTauriBridge()
+installWebviewGuard()
 
 // Lets CSS tell macOS (traffic lights on the left) from Windows and Linux.
 document.documentElement.dataset.platform = window.api.platform

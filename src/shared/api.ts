@@ -101,17 +101,6 @@ export interface Api {
   setPreferUncensored: (enabled: boolean) => Promise<void>
   getPreferUncensored: () => Promise<boolean>
 
-  zapretStatus: () => Promise<{
-    enabled: boolean
-    mode: 'local' | 'system'
-    running: boolean
-    port: number
-    error?: string
-  }>
-  zapretStart: (mode: 'local' | 'system') => Promise<{ success: boolean; error?: string }>
-  zapretStop: () => Promise<{ success: boolean; error?: string }>
-  zapretSetMode: (mode: 'local' | 'system') => Promise<void>
-
   prefetch: (id: string) => Promise<void>
   cacheInfo: () => Promise<CacheInfo>
   clearStreamCache: () => Promise<void>

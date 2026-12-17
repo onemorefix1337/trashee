@@ -14,7 +14,7 @@ import {
   useMiniVisible
 } from '../store/mini'
 import { DEFAULT_MINI_LOOK, MINI_LIMITS } from '../../../shared/mini'
-import { isTauri, rustHud } from '../lib/tauri-bridge'
+import { isTauri, rustHud, rustSystem } from '../lib/tauri-bridge'
 import { trackWord } from '../lib/cover'
 import { updateSettings, useSettings } from '../store/settings'
 import { showToast } from '../store/toast'
@@ -520,6 +520,9 @@ export default function SettingsPage({
   const [hudHotkey, setHudHotkey] = useState(
     window.api.platform === 'darwin' ? 'CommandOrControl+Shift+Space' : 'Alt+Space'
   )
+  const [recordingHotkey, setRecordingHotkey] = useState(false)
+  const [autostart, setAutostart] = useState(false)
+
   useEffect(() => {
     void window.api.discordAvailable().then(setDiscordAvailable)
     void window.api.getPreferUncensored().then(setPreferUncensored)
@@ -528,8 +531,55 @@ export default function SettingsPage({
         .getHotkey()
         .then((hk) => hk && setHudHotkey(hk))
         .catch(() => {})
+      void rustSystem
+        .autostartGet()
+        .then(setAutostart)
+        .catch(() => {})
     }
   }, [])
+
+  useEffect(() => {
+    if (!recordingHotkey) return
+    const formatKey = (event: KeyboardEvent): string | null => {
+      const code = event.code
+      const modifiers: string[] = []
+      if (event.metaKey || event.ctrlKey) modifiers.push('CommandOrControl')
+      if (event.altKey) modifiers.push('Alt')
+      if (event.shiftKey) modifiers.push('Shift')
+      if (modifiers.length === 0) return null
+      if (/^(Meta|Control|Alt|Shift)(Left|Right)?$/.test(code)) return null
+      let mainKey = ''
+      if (code === 'Space') mainKey = 'Space'
+      else if (code.startsWith('Key')) mainKey = code.slice(3)
+      else if (code.startsWith('Digit')) mainKey = code.slice(5)
+      else if (/^F\d{1,2}$/.test(code)) mainKey = code
+      else if (code.startsWith('Arrow')) mainKey = code.slice(5)
+      else if (['Tab', 'Backquote', 'Minus', 'Equal', 'BracketLeft', 'BracketRight'].includes(code))
+        mainKey = code
+      else if (event.key.length === 1) mainKey = event.key.toUpperCase()
+      return mainKey ? [...modifiers, mainKey].join('+') : null
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Escape') {
+        setRecordingHotkey(false)
+        return
+      }
+      const next = formatKey(event)
+      if (!next) return
+      setRecordingHotkey(false)
+      void rustHud
+        .setHotkey(next)
+        .then((applied) => {
+          setHudHotkey(applied)
+          showToast(`Хоткей HUD: ${applied}`)
+        })
+        .catch((e) => showToast(String(e)))
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [recordingHotkey])
   const miniVisible = useMiniVisible()
   const miniAnchor = useMiniAnchor()
   const miniLook = useMiniLook()
@@ -635,6 +685,24 @@ export default function SettingsPage({
         </Row>
         {isTauri && (
           <Row
+            title="Запускать при входе в систему"
+            hint="Автоматически открывать trashee после входа в систему."
+          >
+            <Switch
+              label="Запускать при входе в систему"
+              checked={autostart}
+              onChange={(checked) => {
+                setAutostart(checked)
+                void rustSystem.autostartSet(checked).catch((e) => {
+                  setAutostart(!checked)
+                  showToast(String(e))
+                })
+              }}
+            />
+          </Row>
+        )}
+        {isTauri && (
+          <Row
             title="Spatial HUD (поверх окон)"
             hint={`Открывается поверх любого рабочего стола по ${hudHotkey}.`}
           >
@@ -657,6 +725,12 @@ export default function SettingsPage({
                     .catch((e) => showToast(String(e)))
                 }}
               />
+              <button
+                className={`chip${recordingHotkey ? ' accent' : ''}`}
+                onClick={() => setRecordingHotkey((v) => !v)}
+              >
+                {recordingHotkey ? 'Нажми сочетание…' : 'Своя клавиша'}
+              </button>
               <button className="chip accent" onClick={() => void rustHud.openFromMain()}>
                 Открыть HUD
               </button>
@@ -706,20 +780,22 @@ export default function SettingsPage({
           ))}
       </Section>
 
-      {discordAvailable && (
-        <Section title="Интеграции" index={4}>
-          <Row
-            title="Статус в Discord"
-            hint="В профиле Discord будет видно, что ты слушаешь, с обложкой и полоской времени. Нужен запущенный Discord."
-          >
-            <Switch
-              label="Статус в Discord"
-              checked={discord}
-              onChange={(checked) => updateSettings({ discord: checked })}
-            />
-          </Row>
-        </Section>
-      )}
+      <Section title="Интеграции" index={4}>
+        <Row
+          title="Статус в Discord"
+          hint={
+            discordAvailable
+              ? 'В профиле Discord будет видно, что ты слушаешь, с обложкой и полоской времени.'
+              : 'В профиле Discord будет видно, что ты слушаешь, с обложкой и полоской времени. Нужен запущенный клиент Discord.'
+          }
+        >
+          <Switch
+            label="Статус в Discord"
+            checked={discord}
+            onChange={(checked) => updateSettings({ discord: checked })}
+          />
+        </Row>
+      </Section>
 
       <VoiceSection />
 

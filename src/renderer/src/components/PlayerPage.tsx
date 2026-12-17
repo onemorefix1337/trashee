@@ -5,12 +5,15 @@ import { artistNames, coverUrl, formatTime } from '../lib/cover'
 import { openCollection, openSimilar } from '../store/nav'
 import { openPlaylistPicker } from '../store/picker'
 import {
+  clearUpcoming,
   currentTrack,
   cycleRepeat,
   dislikeCurrent,
   jumpTo,
+  moveInQueue,
   next,
   previous,
+  removeFromQueue,
   returnToWave,
   seek,
   setVolume,
@@ -385,6 +388,11 @@ export default function PlayerPage(): JSX.Element {
               scrollToLyrics.current = value === 'lyrics'
             }}
           />
+          {panel === 'queue' && upcoming.length > 0 && (
+            <button className="chip" onClick={clearUpcoming} title="Очистить следующие треки">
+              Очистить
+            </button>
+          )}
         </div>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -404,7 +412,13 @@ export default function PlayerPage(): JSX.Element {
             ) : upcoming.length === 0 ? (
               <p className="muted">Очередь пуста</p>
             ) : (
-              <TrackList tracks={upcoming} collapseOnExit onPlay={(i) => jumpTo(index + 1 + i)} />
+              <TrackList
+                tracks={upcoming}
+                collapseOnExit
+                onPlay={(i) => jumpTo(index + 1 + i)}
+                onMoveUp={(i) => moveInQueue(index + 1 + i, index + i)}
+                onRemove={(i) => removeFromQueue(index + 1 + i)}
+              />
             )}
           </motion.div>
         </AnimatePresence>

@@ -9,6 +9,7 @@ mod mini;
 mod offline;
 mod queue;
 mod storage;
+mod sync;
 mod tray;
 mod types;
 mod update;
@@ -36,13 +37,13 @@ use storage::{
     clear_cache_place, clear_token, dir_size_and_count, downloads_dir, read_token, safe_file_name,
     save_token,
 };
+use sync::{PairingResult, SyncManager, SyncStatus};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::{oneshot, RwLock};
 use types::{
     Account, AppInfo, AudioPlayerState, CacheInfo, Collection, CollectionRef, Lyrics,
     LyricsQuery, OfflineState, Pin, PlaylistInfo, PresenceInfo, Quality, Restore, Track, WaveBatch,
-    ZapretStatus,
 };
 use yandex::{
     build_yandex_http_client, extract_oauth_error, extract_oauth_token, oauth_authorize_url,
@@ -97,6 +98,7 @@ pub struct AppState {
     mini: MiniManager,
     updater: UpdateManager,
     voice: VoiceManager,
+    sync: SyncManager,
     snapshot: RwLock<QueueSnapshot>,
     shuffle_pass: std::sync::Mutex<Option<ShufflePass>>,
     hud_hotkey: std::sync::Mutex<String>,
@@ -1056,14 +1058,60 @@ fn app_info() -> AppInfo {
 }
 
 #[tauri::command]
-fn zapret_status() -> ZapretStatus {
-    ZapretStatus {
-        enabled: false,
-        mode: "local".to_string(),
-        running: false,
-        port: 23819,
-        error: None,
-    }
+async fn sync_enable(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    on: bool,
+) -> Result<SyncStatus, String> {
+    Ok(state.sync.set_enabled(&app, on).await)
+}
+
+#[tauri::command]
+fn sync_status(state: State<'_, AppState>) -> SyncStatus {
+    state.sync.status()
+}
+
+#[tauri::command]
+fn sync_pair(state: State<'_, AppState>) -> Option<PairingResult> {
+    state.sync.start_pair()
+}
+
+#[tauri::command]
+fn sync_cancel_pair(state: State<'_, AppState>) {
+    state.sync.cancel_pair();
+}
+
+#[tauri::command]
+fn sync_forget(app: AppHandle, state: State<'_, AppState>, device_id: String) {
+    state.sync.forget(&app, &device_id);
+}
+
+#[tauri::command]
+fn sync_publish(state: State<'_, AppState>, now_playing: Option<serde_json::Value>) {
+    state.sync.publish_host(now_playing);
+}
+
+#[tauri::command]
+fn sync_command(
+    state: State<'_, AppState>,
+    to: String,
+    command: serde_json::Value,
+) -> bool {
+    state.sync.send_command(&to, command)
+}
+
+#[tauri::command]
+fn sync_handoff(
+    state: State<'_, AppState>,
+    to: String,
+    handoff: serde_json::Value,
+) -> bool {
+    state.sync.send_handoff(&to, handoff)
+}
+
+#[tauri::command]
+fn sync_pull_from(state: State<'_, AppState>, from: String) -> bool {
+    state.sync.send_pull(&from)
 }
 
 #[tauri::command]
@@ -1444,6 +1492,156 @@ fn hud_get_hotkey(state: State<'_, AppState>) -> String {
     state.hud_hotkey.lock().unwrap().clone()
 }
 
+#[cfg(target_os = "macos")]
+fn autostart_plist_path() -> Option<std::path::PathBuf> {
+    directories::BaseDirs::new().map(|b| {
+        b.home_dir()
+            .join("Library/LaunchAgents/app.trashee.plist")
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn autostart_desktop_path() -> Option<std::path::PathBuf> {
+    directories::BaseDirs::new().map(|b| b.config_dir().join("autostart/trashee.desktop"))
+}
+
+#[tauri::command]
+fn autostart_get() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        return autostart_plist_path().map(|p| p.is_file()).unwrap_or(false);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        return std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "trashee",
+            ])
+            .creation_flags(0x0800_0000)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        autostart_desktop_path().map(|p| p.is_file()).unwrap_or(false)
+    }
+}
+
+#[tauri::command]
+fn autostart_set(enabled: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let path = autostart_plist_path()
+            .ok_or_else(|| "Не найден каталог LaunchAgents".to_string())?;
+        if !enabled {
+            if path.exists() {
+                fs::remove_file(&path).map_err(|e| format!("Не удалось удалить автозапуск: {e}"))?;
+            }
+            return Ok(());
+        }
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Не определён путь приложения: {e}"))?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Ошибка каталога: {e}"))?;
+        }
+        let exe_escaped = exe
+            .to_string_lossy()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\">\n\
+             <dict>\n\
+               <key>Label</key>\n\
+               <string>app.trashee</string>\n\
+               <key>ProgramArguments</key>\n\
+               <array>\n\
+                 <string>{exe_escaped}</string>\n\
+               </array>\n\
+               <key>RunAtLoad</key>\n\
+               <true/>\n\
+             </dict>\n\
+             </plist>\n"
+        );
+        fs::write(&path, plist).map_err(|e| format!("Не удалось записать автозапуск: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        if !enabled {
+            let _ = std::process::Command::new("reg")
+                .args([
+                    "delete",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "trashee",
+                    "/f",
+                ])
+                .creation_flags(0x0800_0000)
+                .status();
+            return Ok(());
+        }
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Не определён путь приложения: {e}"))?;
+        let val = format!("\"{}\"", exe.to_string_lossy());
+        let ok = std::process::Command::new("reg")
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "trashee",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &val,
+                "/f",
+            ])
+            .creation_flags(0x0800_0000)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        return if ok {
+            Ok(())
+        } else {
+            Err("Не удалось записать автозапуск в реестр".to_string())
+        };
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let path = autostart_desktop_path()
+            .ok_or_else(|| "Не найден каталог автозапуска".to_string())?;
+        if !enabled {
+            if path.exists() {
+                fs::remove_file(&path).map_err(|e| format!("Не удалось удалить автозапуск: {e}"))?;
+            }
+            return Ok(());
+        }
+        let exec_target = std::env::var_os("APPIMAGE")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::current_exe().ok())
+            .ok_or_else(|| "Не определён путь приложения".to_string())?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Ошибка каталога: {e}"))?;
+        }
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=trashee\nExec=\"{}\"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+            exec_target.to_string_lossy()
+        );
+        fs::write(&path, entry).map_err(|e| format!("Не удалось сохранить .desktop: {e}"))?;
+        Ok(())
+    }
+}
+
 #[tauri::command]
 fn hud_set_hotkey(app: AppHandle, state: State<'_, AppState>, hotkey: String) -> Result<String, String> {
     let clean = hotkey.trim().to_string();
@@ -1632,6 +1830,7 @@ pub fn run() {
                 mini: MiniManager::new(),
                 updater: UpdateManager::new(),
                 voice: VoiceManager::new(),
+                sync: SyncManager::new(),
                 snapshot: RwLock::new(QueueSnapshot::default()),
                 shuffle_pass: std::sync::Mutex::new(None),
                 hud_hotkey: std::sync::Mutex::new(active_hotkey),
@@ -1673,6 +1872,7 @@ pub fn run() {
                     let st = app.state::<AppState>();
                     st.quitting.store(true, Ordering::SeqCst);
                     st.voice.stop(app);
+                    st.sync.stop_servers(app);
                     app.exit(0);
                 }
                 _ => {}
@@ -1712,6 +1912,13 @@ pub fn run() {
                         .resolve_login(Err("Окно входа закрыто".to_string()));
                 }
             } else if window.label() == mini::MINI_WINDOW_LABEL {
+                if let WindowEvent::Resized(_) = event {
+                    if let Some(w) = window.app_handle().get_webview_window(mini::MINI_WINDOW_LABEL) {
+                        if w.is_maximized().unwrap_or(false) {
+                            let _ = w.unmaximize();
+                        }
+                    }
+                }
                 if let WindowEvent::Destroyed = event {
                     window.app_handle().state::<AppState>().mini.on_closed(window.app_handle());
                 }
@@ -1827,7 +2034,15 @@ pub fn run() {
             discord_enable,
             discord_presence,
             app_info,
-            zapret_status,
+            sync_enable,
+            sync_status,
+            sync_pair,
+            sync_cancel_pair,
+            sync_forget,
+            sync_publish,
+            sync_command,
+            sync_handoff,
+            sync_pull_from,
             hud_toggle,
             hud_show,
             hud_hide,
@@ -1836,6 +2051,8 @@ pub fn run() {
             hud_open_main,
             hud_get_hotkey,
             hud_set_hotkey,
+            autostart_get,
+            autostart_set,
             window_minimize,
             window_toggle_maximize,
             window_is_maximized,

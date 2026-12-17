@@ -20,6 +20,7 @@ import type {
   WaveEvent
 } from '../../../shared/types'
 import type { PresenceInfo } from '../../../shared/discord'
+import type { DeviceRef, DeviceStatus, Handoff, NowPlaying, SyncCommand, SyncStatus } from '../../../shared/sync'
 import type { AppInfo, UpdateState } from '../../../shared/update'
 import type {
   SpeakerProfile,
@@ -102,6 +103,11 @@ export const rustWindow = {
   close: (): Promise<void> => invoke('window_close')
 }
 
+export const rustSystem = {
+  autostartGet: (): Promise<boolean> => invoke('autostart_get'),
+  autostartSet: (enabled: boolean): Promise<void> => invoke('autostart_set', { enabled })
+}
+
 export const rustAudio = {
   syncQueue: (snapshot: Omit<RustQueueSnapshot, 'account'>): Promise<void> =>
     invoke('player_sync_queue', snapshot),
@@ -135,8 +141,6 @@ export const rustAudio = {
 export function installTauriBridge(): void {
   if (!isTauri) return
   if (typeof (window as unknown as { api?: Api }).api !== 'undefined') return
-
-  const noopUnsub = (): (() => void) => () => {}
 
   const api: Api = {
     platform: detectPlatform(),
@@ -201,24 +205,32 @@ export function installTauriBridge(): void {
       invoke('voice_profile_save', { profile }),
     voiceDeleteProfile: (): Promise<void> => invoke('voice_profile_delete'),
 
-    syncEnable: async () => ({
-      enabled: false,
-      hostName: '',
-      addresses: [],
-      devices: []
-    }),
-    syncStatus: async () => null,
-    syncPair: async () => null,
-    syncCancelPair: () => {},
-    syncForget: () => {},
-    syncPublish: () => {},
-    syncCommand: async () => false,
-    syncHandoff: async () => false,
-    syncPullFrom: async () => false,
-    onSyncDevices: noopUnsub,
-    onSyncCommand: noopUnsub,
-    onSyncHandoff: noopUnsub,
-    onSyncPull: noopUnsub,
+    syncEnable: (on: boolean): Promise<SyncStatus> => invoke('sync_enable', { on }),
+    syncStatus: (): Promise<SyncStatus | null> => invoke('sync_status'),
+    syncPair: (): Promise<{ code: string; expiresAt: number; addresses: string[] } | null> =>
+      invoke('sync_pair'),
+    syncCancelPair: (): void => {
+      void invoke('sync_cancel_pair')
+    },
+    syncForget: (deviceId: string): void => {
+      void invoke('sync_forget', { deviceId })
+    },
+    syncPublish: (nowPlaying: NowPlaying | null): void => {
+      void invoke('sync_publish', { nowPlaying })
+    },
+    syncCommand: (to: string, command: SyncCommand): Promise<boolean> =>
+      invoke('sync_command', { to, command }),
+    syncHandoff: (to: string, handoff: Handoff): Promise<boolean> =>
+      invoke('sync_handoff', { to, handoff }),
+    syncPullFrom: (from: string): Promise<boolean> => invoke('sync_pull_from', { from }),
+    onSyncDevices: (cb: (devices: DeviceStatus[]) => void): (() => void) =>
+      onTauriEvent<DeviceStatus[]>('sync:devices', cb),
+    onSyncCommand: (cb: (payload: { command: SyncCommand }) => void): (() => void) =>
+      onTauriEvent<{ command: SyncCommand }>('sync:command', cb),
+    onSyncHandoff: (cb: (payload: { from: DeviceRef; handoff: Handoff }) => void): (() => void) =>
+      onTauriEvent<{ from: DeviceRef; handoff: Handoff }>('sync:handoff', cb),
+    onSyncPull: (cb: (payload: { from: DeviceRef }) => void): (() => void) =>
+      onTauriEvent<{ from: DeviceRef }>('sync:pull', cb),
 
     discordAvailable: (): Promise<boolean> => invoke('discord_available'),
     setDiscord: (on: boolean): void => {
@@ -238,16 +250,6 @@ export function installTauriBridge(): void {
     setPreferUncensored: (enabled: boolean): Promise<void> =>
       invoke('uncensored_set_prefer', { enabled }),
     getPreferUncensored: (): Promise<boolean> => invoke('uncensored_get_prefer'),
-
-    zapretStatus: async () => ({
-      enabled: false,
-      mode: 'local',
-      running: false,
-      port: 23819
-    }),
-    zapretStart: async () => ({ success: false, error: 'Not needed in direct Rust client' }),
-    zapretStop: async () => ({ success: true }),
-    zapretSetMode: async () => {},
 
     prefetch: (id: string): Promise<void> => invoke('cache_prefetch', { id }),
     cacheInfo: (): Promise<CacheInfo> => invoke('cache_info'),

@@ -2,6 +2,7 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -9,6 +10,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: transparent;
   font-family:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue',
@@ -17,6 +19,14 @@ body {
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+}
+
+img,
+svg,
+a,
+button {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
 }
 
 /* The whole card drags the window; controls opt out. */

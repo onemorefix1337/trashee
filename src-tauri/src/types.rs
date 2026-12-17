@@ -315,17 +315,6 @@ pub struct AppInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ZapretStatus {
-    pub enabled: bool,
-    pub mode: String,
-    pub running: bool,
-    pub port: u16,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AudioPlayerState {
     pub playing: bool,
     pub loading: bool,

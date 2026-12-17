@@ -26,7 +26,11 @@ export function useSyncSettings(): {
     // Switching sync off takes its code away with it.
     pairing: sync.enabled ? pairing : null,
     startPairing: async () => {
-      const started = await window.api.syncPair()
+      let started = await window.api.syncPair()
+      if (!started) {
+        await setSyncEnabled(true)
+        started = await window.api.syncPair()
+      }
       if (started) setPairing(started)
     },
     stopPairing: () => {

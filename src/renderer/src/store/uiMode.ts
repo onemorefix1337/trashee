@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 export type UiMode = 'classic' | 'hud'
 
 const KEY = 'trashee.uiMode'
+export const HUD_REQUESTED_VIEW_KEY = 'trashee.hudRequestedView'
 
 function loadMode(): UiMode {
   try {

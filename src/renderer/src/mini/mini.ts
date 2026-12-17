@@ -1,4 +1,5 @@
 import { installTauriMiniBridge } from '../lib/tauri-bridge'
+import { installWebviewGuard } from '../lib/webview-guard'
 import {
   MINI_LYRICS_HEIGHT,
   miniArtSize,
@@ -10,6 +11,7 @@ import { coverUrl, dominantColor } from '../lib/cover'
 import './mini.css'
 
 installTauriMiniBridge()
+installWebviewGuard()
 
 const IDLE_TITLE = 'Нет воспроизведения'
 const SLIDE_OUT_MS = 160
@@ -157,6 +159,15 @@ document.querySelectorAll<HTMLElement>('[data-cmd]').forEach((button) => {
 expandButton.addEventListener('click', () => window.mini.setLyrics(!lyricsOpen))
 $('open').addEventListener('click', () => send('open'))
 $('close').addEventListener('click', () => window.mini.close())
+
+window.addEventListener(
+  'dblclick',
+  (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  },
+  true
+)
 
 window.mini.onLook(applyLook)
 window.mini.onState(render)

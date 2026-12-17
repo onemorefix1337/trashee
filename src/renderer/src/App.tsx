@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { Component, Suspense, lazy, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion, useAnimationControls } from 'motion/react'
 import type { Account, Restore } from '../../shared/types'
 import { artistNames, coverUrl, dominantColor, publicCoverUrl, type Rgb } from './lib/cover'
@@ -31,7 +31,7 @@ import { connectMini, useMiniLine, useMiniLook, useMiniVisible } from './store/m
 import { connectOffline } from './store/offline'
 import { useSettings } from './store/settings'
 import { isTauri, rustHud, rustWindow } from './lib/tauri-bridge'
-import { useUiMode } from './store/uiMode'
+import { HUD_REQUESTED_VIEW_KEY, useUiMode } from './store/uiMode'
 import { closeToTrayOn } from '../../shared/settings'
 import { connectSync, describeNowPlaying, setSyncEnabled, useSync } from './store/sync'
 import { connectVoice } from './store/voice'
@@ -39,25 +39,27 @@ import { connectUpdates, useAppInfo } from './store/update'
 import Ambient from './components/Ambient'
 import BackButton from './components/BackButton'
 import BootSplash from './components/BootSplash'
-import CollectionPage from './components/CollectionPage'
-import LibraryPage from './components/LibraryPage'
 import { MonitorScreenIcon } from './components/Icons'
-import Login from './components/Login'
 import MiniBar from './components/MiniBar'
-import Offline from './components/Offline'
 import PlayerPage from './components/PlayerPage'
-import SearchPage from './components/SearchPage'
-import SettingsPage from './components/SettingsPage'
-import SimilarPage from './components/SimilarPage'
 import Sidebar from './components/Sidebar'
-import SpatialHud, { HUD_REQUESTED_VIEW_KEY } from './components/SpatialHud'
 import ToastHost from './components/ToastHost'
-import PlaylistPicker from './components/PlaylistPicker'
-import ParticleDissolve, { type WindowTransitionMode } from './components/ParticleDissolve'
-import ShareDialog from './components/ShareDialog'
-import UpdateDialog from './components/UpdateDialog'
+import type { WindowTransitionMode } from './components/ParticleDissolve'
 import Visualizer from './components/Visualizer'
 import WindowControls from './components/WindowControls'
+
+const CollectionPage = lazy(() => import('./components/CollectionPage'))
+const LibraryPage = lazy(() => import('./components/LibraryPage'))
+const Login = lazy(() => import('./components/Login'))
+const Offline = lazy(() => import('./components/Offline'))
+const SearchPage = lazy(() => import('./components/SearchPage'))
+const SettingsPage = lazy(() => import('./components/SettingsPage'))
+const SimilarPage = lazy(() => import('./components/SimilarPage'))
+const SpatialHud = lazy(() => import('./components/SpatialHud'))
+const PlaylistPicker = lazy(() => import('./components/PlaylistPicker'))
+const ParticleDissolve = lazy(() => import('./components/ParticleDissolve'))
+const ShareDialog = lazy(() => import('./components/ShareDialog'))
+const UpdateDialog = lazy(() => import('./components/UpdateDialog'))
 
 const SEEK_STEP = 5
 const SYNC_REFRESH_MS = 15_000
@@ -168,14 +170,19 @@ function useDiscordPresence(): void {
       window.api.discordPresence(null)
       return
     }
-    const { position, duration } = getPlayerState()
-    window.api.discordPresence({
-      title: track.title,
-      artist: artistNames(track),
-      coverUrl: publicCoverUrl(track) ?? undefined,
-      durationSec: duration || track.durationMs / 1000,
-      positionSec: position
-    })
+    const push = (): void => {
+      const { position, duration } = getPlayerState()
+      window.api.discordPresence({
+        title: track.title,
+        artist: artistNames(track),
+        coverUrl: publicCoverUrl(track) ?? undefined,
+        durationSec: duration || track.durationMs / 1000,
+        positionSec: position
+      })
+    }
+    push()
+    const timer = window.setInterval(push, 30_000)
+    return () => window.clearInterval(timer)
   }, [enabled, track, playing, seeks])
 }
 
@@ -530,7 +537,9 @@ export default function App(): JSX.Element {
   if (account === undefined && offline) {
     screen = (
       <motion.div key="offline" className="fill" exit={{ opacity: 0 }}>
-        <Offline onRetry={retryRestore} onLoginAgain={() => void loginAgain()} />
+        <Suspense fallback={<div className="fill" />}>
+          <Offline onRetry={retryRestore} onLoginAgain={() => void loginAgain()} />
+        </Suspense>
       </motion.div>
     )
   } else if (account === undefined) {
@@ -543,7 +552,9 @@ export default function App(): JSX.Element {
         exit={{ opacity: 0, scale: 1.04, filter: 'blur(10px)' }}
         transition={{ duration: 0.35 }}
       >
-        <Login onDone={setAccount} />
+        <Suspense fallback={<div className="fill" />}>
+          <Login onDone={setAccount} />
+        </Suspense>
       </motion.div>
     )
   } else if (uiMode === 'hud') {
@@ -556,7 +567,9 @@ export default function App(): JSX.Element {
         exit={{ opacity: 0, scale: 0.98 }}
         transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
       >
-        <SpatialHud account={account} />
+        <Suspense fallback={<div className="fill" />}>
+          <SpatialHud account={account} />
+        </Suspense>
         <ToastHost />
       </motion.div>
     )
@@ -639,7 +652,9 @@ export default function App(): JSX.Element {
               transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
             >
               <PageErrorBoundary routeKeyStr={routeKey(route)}>
-                <Page route={route} account={account} onLogout={() => void logout()} />
+                <Suspense fallback={<div className="fill" />}>
+                  <Page route={route} account={account} onLogout={() => void logout()} />
+                </Suspense>
               </PageErrorBoundary>
             </motion.div>
           </AnimatePresence>
@@ -683,27 +698,31 @@ export default function App(): JSX.Element {
               />
             )}
             <AnimatePresence mode="wait">{screen}</AnimatePresence>
-            <PlaylistPicker />
-            <ShareDialog />
-            <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+            <Suspense fallback={null}>
+              <PlaylistPicker />
+              <ShareDialog />
+              <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+            </Suspense>
           </div>
           <AnimatePresence>{showBootSplash && <BootSplash />}</AnimatePresence>
         </div>
       </motion.div>
       {windowAction !== 'idle' && (
-        <ParticleDissolve
-          mode={windowAction}
-          shellRef={shellRef}
-          reduced={motionLevel !== 'full'}
-          onDone={() => {
-            if (windowAction === 'closing') {
-              void rustWindow.close()
-            } else if (windowAction === 'minimizing') {
-              minimizeDoneRef.current = true
-              void rustWindow.minimize()
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <ParticleDissolve
+            mode={windowAction}
+            shellRef={shellRef}
+            reduced={motionLevel !== 'full'}
+            onDone={() => {
+              if (windowAction === 'closing') {
+                void rustWindow.close()
+              } else if (windowAction === 'minimizing') {
+                minimizeDoneRef.current = true
+                void rustWindow.minimize()
+              }
+            }}
+          />
+        </Suspense>
       )}
     </MotionConfig>
   )

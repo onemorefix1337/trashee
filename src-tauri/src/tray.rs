@@ -1,15 +1,32 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const MAIN_WINDOW_LABEL: &str = "main";
 static INITIAL_SPLASH_SHOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn harden_webview(win: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    let _ = win.with_webview(|wv| unsafe {
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(settings) = core.Settings() {
+                let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                let _ = settings.SetIsStatusBarEnabled(false);
+                let _ = settings.SetIsZoomControlEnabled(false);
+                let _ = settings.SetAreDevToolsEnabled(false);
+            }
+        }
+    });
+    #[cfg(not(target_os = "windows"))]
+    let _ = win;
+}
 
 pub fn show_or_recreate_main_window(app: &AppHandle) {
     let skip_splash = INITIAL_SPLASH_SHOWN.swap(true, Ordering::SeqCst);
 
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        harden_webview(&win);
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
@@ -36,9 +53,14 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
     .transparent(true)
     .shadow(false)
     .resizable(true)
-    .visible(true);
+    .visible(true)
+    .browser_accelerator_keys(false)
+    .zoom_hotkeys_enabled(false)
+    .disable_drag_drop_handler()
+    .allow_link_preview(false);
 
     if let Ok(win) = builder.build() {
+        harden_webview(&win);
         let _ = win.set_focus();
     }
 }

@@ -530,11 +530,15 @@ pub fn ensure_voice_window(app: &AppHandle) -> Result<(), String> {
     .skip_taskbar(true)
     .decorations(false)
     .resizable(false)
-    .inner_size(160.0, 120.0);
+    .inner_size(160.0, 120.0)
+    .browser_accelerator_keys(false)
+    .zoom_hotkeys_enabled(false)
+    .disable_drag_drop_handler()
+    .allow_link_preview(false);
 
     builder
         .build()
-        .map(|_| ())
+        .map(|win| crate::tray::harden_webview(&win))
         .map_err(|e| format!("Не удалось запустить окно микрофона: {e}"))
 }
 

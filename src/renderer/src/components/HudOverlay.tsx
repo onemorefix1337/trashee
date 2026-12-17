@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { MotionConfig, motion } from 'motion/react'
 import type { Account } from '../../../shared/types'
 import { rustAudio, rustHud } from '../lib/tauri-bridge'
 import { loadLikedIds } from '../store/player'
-import PlaylistPicker from './PlaylistPicker'
-import SpatialHud from './SpatialHud'
 import ToastHost from './ToastHost'
+
+const PlaylistPicker = lazy(() => import('./PlaylistPicker'))
+const SpatialHud = lazy(() => import('./SpatialHud'))
 
 const FALLBACK_ACCOUNT: Account = { uid: 0, login: 'trashee', hasPlus: false }
 const EXIT_DURATION_MS = 360
@@ -108,13 +109,15 @@ export default function HudOverlay(): JSX.Element {
   return (
     <MotionConfig reducedMotion="user">
       {account !== null && (
-        <SpatialHud
-          account={account ?? FALLBACK_ACCOUNT}
-          overlay
-          open={open}
-          hotkey={hotkey}
-          onRequestClose={requestClose}
-        />
+        <Suspense fallback={null}>
+          <SpatialHud
+            account={account ?? FALLBACK_ACCOUNT}
+            overlay
+            open={open}
+            hotkey={hotkey}
+            onRequestClose={requestClose}
+          />
+        </Suspense>
       )}
       {account === null && (
         <motion.div
@@ -140,7 +143,9 @@ export default function HudOverlay(): JSX.Element {
           </div>
         </motion.div>
       )}
-      <PlaylistPicker />
+      <Suspense fallback={null}>
+        <PlaylistPicker />
+      </Suspense>
       <ToastHost />
     </MotionConfig>
   )

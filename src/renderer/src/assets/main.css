@@ -40,6 +40,7 @@
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -47,6 +48,22 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  overscroll-behavior: none;
+}
+
+img,
+svg,
+a,
+button {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+input::-webkit-search-cancel-button,
+input::-webkit-search-decoration,
+input::-ms-clear,
+input::-ms-reveal {
+  display: none;
 }
 
 body {
@@ -966,6 +983,42 @@ input:focus-visible {
   text-align: right;
 }
 
+.wv-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 152px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgb(20 20 24 / 0.94);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wv-menu-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.wv-menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wv-menu-item:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
 /* custom range: the real input sits on top, invisible */
 .seekbar {
   position: relative;
@@ -1451,6 +1504,42 @@ input:focus-visible {
 }
 .row .time {
   text-align: right;
+}
+
+.wv-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 152px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgb(20 20 24 / 0.94);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wv-menu-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.wv-menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wv-menu-item:disabled {
+  opacity: 0.38;
+  cursor: default;
 }
 
 .shimmer {
@@ -2369,6 +2458,10 @@ html[data-hidden='true'] *::after {
 /* ---------- lyrics ---------- */
 
 .panel-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 14px;
 }
 .lyrics {
@@ -2481,14 +2574,20 @@ html[data-platform='linux'] .sidebar {
   display: flex;
   align-items: center;
 }
-.row .row-more {
+.row .row-more,
+.row .row-queue-btn {
   opacity: 0;
   transition:
     opacity 0.15s,
     color 0.15s,
     background 0.15s;
 }
+.row .row-queue-btn {
+  font-size: 14px;
+  line-height: 1;
+}
 .row:hover .row-more,
+.row:hover .row-queue-btn,
 .row .row-more.open {
   opacity: 1;
 }
@@ -2559,10 +2658,17 @@ html[data-platform='linux'] .sidebar {
 }
 
 /* Where the lyrics came from, at the very end of the text */
-.lyrics-source {
-  margin: 28px 0 8px;
+.lyrics-foot {
+  margin: 24px 0 8px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.lyrics-source {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
   text-align: center;
@@ -2696,6 +2802,42 @@ html[data-platform='linux'] .sidebar {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.wv-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 152px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgb(20 20 24 / 0.94);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wv-menu-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.wv-menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wv-menu-item:disabled {
+  opacity: 0.38;
+  cursor: default;
 }
 .setting-buttons {
   display: flex;
@@ -2913,4 +3055,40 @@ html[data-platform='linux'] .sidebar {
 }
 .voice-history .muted {
   text-align: right;
+}
+
+.wv-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 152px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgb(20 20 24 / 0.94);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wv-menu-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.wv-menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wv-menu-item:disabled {
+  opacity: 0.38;
+  cursor: default;
 }

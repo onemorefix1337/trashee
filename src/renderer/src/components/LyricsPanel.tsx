@@ -20,6 +20,7 @@ const opacityFor = (distance: number): number =>
 export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const [load, setLoad] = useState<Load | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [copiedText, setCopiedText] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const pausedUntil = useRef(0)
@@ -163,6 +164,20 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   }
   const hasText = lyrics !== null && (lines !== null || !!lyrics.text)
 
+  const copyLyrics = (): void => {
+    const raw = lines
+      ? lines
+          .map((line) => line.text.trim())
+          .filter(Boolean)
+          .join('\n')
+      : (lyrics?.text ?? '').trim()
+    if (!raw) return
+    void window.api.copy(raw).then(() => {
+      setCopiedText(true)
+      window.setTimeout(() => setCopiedText(false), 1800)
+    })
+  }
+
   return (
     <div
       ref={box}
@@ -171,18 +186,25 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
       onTouchMove={pauseFollowing}
     >
       {body}
-      {hasText && lyrics?.source && (
-        <p className="lyrics-source">
-          Источник:{' '}
-          {lyrics.source.url ? (
-            <a href={lyrics.source.url} target="_blank" rel="noreferrer">
-              {lyrics.source.name}
-            </a>
-          ) : (
-            lyrics.source.name
+      {hasText && (
+        <div className="lyrics-foot">
+          {lyrics?.source && (
+            <p className="lyrics-source">
+              Источник:{' '}
+              {lyrics.source.url ? (
+                <a href={lyrics.source.url} target="_blank" rel="noreferrer">
+                  {lyrics.source.name}
+                </a>
+              ) : (
+                lyrics.source.name
+              )}
+              {lines ? ' · с синхронизацией' : ' · без синхронизации'}
+            </p>
           )}
-          {lines ? ' · с синхронизацией' : ' · без синхронизации'}
-        </p>
+          <button className="chip" type="button" onClick={copyLyrics}>
+            {copiedText ? 'Скопировано' : 'Скопировать текст'}
+          </button>
+        </div>
       )}
     </div>
   )

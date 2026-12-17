@@ -767,6 +767,37 @@ export function jumpTo(index: number): void {
   jump(index)
 }
 
+export function clearUpcoming(): void {
+  if (state.index < 0 || state.index >= state.queue.length - 1) return
+  shuffleRun = null
+  set({ queue: state.queue.slice(0, state.index + 1) })
+}
+
+export function removeFromQueue(absIndex: number): void {
+  if (absIndex <= state.index || absIndex >= state.queue.length) return
+  const nextQueue = state.queue.slice()
+  nextQueue.splice(absIndex, 1)
+  shuffleRun = null
+  set({ queue: nextQueue })
+}
+
+export function moveInQueue(fromAbs: number, toAbs: number): void {
+  if (
+    fromAbs <= state.index ||
+    toAbs <= state.index ||
+    fromAbs >= state.queue.length ||
+    toAbs >= state.queue.length ||
+    fromAbs === toAbs
+  ) {
+    return
+  }
+  const nextQueue = state.queue.slice()
+  const [moved] = nextQueue.splice(fromAbs, 1)
+  nextQueue.splice(toAbs, 0, moved)
+  shuffleRun = null
+  set({ queue: nextQueue })
+}
+
 /* ---------- likes ---------- */
 
 export async function loadLikedIds(): Promise<void> {

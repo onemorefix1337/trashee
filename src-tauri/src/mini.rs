@@ -182,11 +182,18 @@ impl MiniManager {
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
         .position(x, y)
         .inner_size(w, h)
-        .visible(true);
+        .visible(true)
+        .browser_accelerator_keys(false)
+        .zoom_hotkeys_enabled(false)
+        .disable_drag_drop_handler()
+        .allow_link_preview(false);
 
         if let Ok(win) = builder.build() {
+            crate::tray::harden_webview(&win);
             let _ = win.show();
             let _ = app.emit("mini:visible", true);
         }

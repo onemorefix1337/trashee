@@ -132,13 +132,20 @@ pub fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
     .resizable(false)
     .position(x, y)
     .inner_size(w, h)
-    .visible(false);
+    .visible(false)
+    .browser_accelerator_keys(false)
+    .zoom_hotkeys_enabled(false)
+    .disable_drag_drop_handler()
+    .allow_link_preview(false);
 
     #[cfg(target_os = "macos")]
     let builder = builder.visible_on_all_workspaces(true);
 
     match builder.build() {
-        Ok(win) => Some((win, true)),
+        Ok(win) => {
+            crate::tray::harden_webview(&win);
+            Some((win, true))
+        }
         Err(e) => {
             eprintln!("Failed to create HUD window: {e}");
             None

@@ -18,6 +18,8 @@ interface Props {
   activeIndex?: number
   /** Rows collapse when they leave (the queue loses its first track as playback advances). */
   collapseOnExit?: boolean
+  onRemove?: (index: number) => void
+  onMoveUp?: (index: number) => void
 }
 
 /** Animated bars on the cover of the playing track; they freeze while paused. */
@@ -38,13 +40,17 @@ function Row({
   index,
   active,
   collapseOnExit,
-  onPlay
+  onPlay,
+  onRemove,
+  onMoveUp
 }: {
   track: Track
   index: number
   active: boolean
   collapseOnExit: boolean
   onPlay: (i: number) => void
+  onRemove?: (i: number) => void
+  onMoveUp?: (i: number) => void
 }): JSX.Element {
   const cover = coverUrl(track, '100x100')
   const [menu, setMenu] = useState<MenuPoint | null>(null)
@@ -93,6 +99,32 @@ function Row({
         </div>
       </div>
       <div className="row-actions">
+        {onMoveUp && index > 0 && (
+          <button
+            className="icon-btn row-queue-btn"
+            aria-label="Поднять в очереди"
+            title="Поднять выше"
+            onClick={(event) => {
+              event.stopPropagation()
+              onMoveUp(index)
+            }}
+          >
+            ↑
+          </button>
+        )}
+        {onRemove && (
+          <button
+            className="icon-btn row-queue-btn"
+            aria-label="Убрать из очереди"
+            title="Убрать из очереди"
+            onClick={(event) => {
+              event.stopPropagation()
+              onRemove(index)
+            }}
+          >
+            ×
+          </button>
+        )}
         <LikeButton track={track} size={18} />
         <button
           className={`icon-btn row-more${menu ? ' open' : ''}`}
@@ -117,7 +149,9 @@ export default function TrackList({
   tracks,
   onPlay,
   activeIndex,
-  collapseOnExit = false
+  collapseOnExit = false,
+  onRemove,
+  onMoveUp
 }: Props): JSX.Element {
   // The same track can be queued twice, so keys carry the occurrence number.
   const seen = new Map<string, number>()
@@ -138,6 +172,8 @@ export default function TrackList({
             active={index === activeIndex}
             collapseOnExit={collapseOnExit}
             onPlay={onPlay}
+            onRemove={onRemove}
+            onMoveUp={onMoveUp}
           />
         ))}
       </AnimatePresence>

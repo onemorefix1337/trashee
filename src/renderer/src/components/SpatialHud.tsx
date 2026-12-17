@@ -13,6 +13,7 @@ import type { Account, Lyrics, PlaylistInfo, Track } from '../../../shared/types
 import { artistNames, coverUrl, dominantColor, formatTime, type Rgb } from '../lib/cover'
 import { rustHud } from '../lib/tauri-bridge'
 import { navigate } from '../store/nav'
+import { HUD_REQUESTED_VIEW_KEY } from '../store/uiMode'
 import { openPlaylistPicker } from '../store/picker'
 import {
   currentTrack,
@@ -55,7 +56,7 @@ const CLOCK_TICK_MS = 15_000
 const SEARCH_DEBOUNCE_MS = 220
 const IDLE_DIM_MS = 4500
 const DEFAULT_HUD_ACCENT: Rgb = [192, 132, 252]
-export const HUD_REQUESTED_VIEW_KEY = 'trashee.hudRequestedView'
+export { HUD_REQUESTED_VIEW_KEY }
 
 const SPRING_PANEL = { type: 'spring', stiffness: 225, damping: 23, mass: 0.95 } as const
 const SPRING_MORPH = { type: 'spring', stiffness: 240, damping: 26, mass: 0.95 } as const
