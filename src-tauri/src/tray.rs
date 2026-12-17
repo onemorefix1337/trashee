@@ -56,8 +56,10 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
     .visible(true)
     .browser_accelerator_keys(false)
     .zoom_hotkeys_enabled(false)
-    .disable_drag_drop_handler()
-    .allow_link_preview(false);
+    .disable_drag_drop_handler();
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.allow_link_preview(false);
 
     if let Ok(win) = builder.build() {
         harden_webview(&win);

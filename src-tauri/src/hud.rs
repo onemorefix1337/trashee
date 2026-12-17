@@ -135,11 +135,12 @@ pub fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
     .visible(false)
     .browser_accelerator_keys(false)
     .zoom_hotkeys_enabled(false)
-    .disable_drag_drop_handler()
-    .allow_link_preview(false);
+    .disable_drag_drop_handler();
 
     #[cfg(target_os = "macos")]
-    let builder = builder.visible_on_all_workspaces(true);
+    let builder = builder
+        .allow_link_preview(false)
+        .visible_on_all_workspaces(true);
 
     match builder.build() {
         Ok(win) => {

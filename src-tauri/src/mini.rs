@@ -189,8 +189,10 @@ impl MiniManager {
         .visible(true)
         .browser_accelerator_keys(false)
         .zoom_hotkeys_enabled(false)
-        .disable_drag_drop_handler()
-        .allow_link_preview(false);
+        .disable_drag_drop_handler();
+
+        #[cfg(target_os = "macos")]
+        let builder = builder.allow_link_preview(false);
 
         if let Ok(win) = builder.build() {
             crate::tray::harden_webview(&win);

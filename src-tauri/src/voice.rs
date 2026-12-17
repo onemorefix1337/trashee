@@ -533,8 +533,10 @@ pub fn ensure_voice_window(app: &AppHandle) -> Result<(), String> {
     .inner_size(160.0, 120.0)
     .browser_accelerator_keys(false)
     .zoom_hotkeys_enabled(false)
-    .disable_drag_drop_handler()
-    .allow_link_preview(false);
+    .disable_drag_drop_handler();
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.allow_link_preview(false);
 
     builder
         .build()
