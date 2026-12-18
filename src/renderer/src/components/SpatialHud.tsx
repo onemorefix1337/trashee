@@ -625,7 +625,11 @@ export default function SpatialHud({
                       : { opacity: 1, x: 0, y: 0, rotateY: 13, rotateZ: 0, scale: 1 }
                   }
                   exit={{ opacity: 0, x: -80, rotateY: 30, scale: 0.86 }}
-                  whileHover={closing ? undefined : { rotateY: 3 }}
+                  whileHover={
+                    closing
+                      ? undefined
+                      : { rotateY: 3, transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] } }
+                  }
                   transition={closing ? EXIT_MOTION : { ...SPRING_PANEL, delay: 0.02 }}
                 >
                   <div className="hud-queue-head">

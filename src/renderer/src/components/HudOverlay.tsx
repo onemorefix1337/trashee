@@ -1,12 +1,13 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { listen } from '@tauri-apps/api/event'
 import { MotionConfig, motion } from 'motion/react'
 import type { Account } from '../../../shared/types'
-import { rustAudio, rustHud } from '../lib/tauri-bridge'
+import { isTauri, rustAudio, rustHud } from '../lib/tauri-bridge'
 import { loadLikedIds } from '../store/player'
+import SpatialHud from './SpatialHud'
 import ToastHost from './ToastHost'
 
 const PlaylistPicker = lazy(() => import('./PlaylistPicker'))
-const SpatialHud = lazy(() => import('./SpatialHud'))
 
 const FALLBACK_ACCOUNT: Account = { uid: 0, login: 'trashee', hasPlus: false }
 const EXIT_DURATION_MS = 360
@@ -64,8 +65,6 @@ export default function HudOverlay(): JSX.Element {
       })
       .catch(() => {})
 
-    void rustHud.ready()
-
     void window.api
       .restoreSession()
       .then((res) => {
@@ -78,7 +77,11 @@ export default function HudOverlay(): JSX.Element {
       })
       .catch(() => setAccount(null))
 
-    const unsubOpen = rustHud.onOpen(() => {
+    let cancelled = false
+    let unsubOpen: (() => void) | null = null
+    let unsubClose: (() => void) | null = null
+
+    const handleOpen = (): void => {
       triggerOpen()
       void loadLikedIds()
       void window.api.restoreSession().then((res) => {
@@ -86,10 +89,31 @@ export default function HudOverlay(): JSX.Element {
           setAccount(res.account)
         }
       })
-    })
-    const unsubClose = rustHud.onClose(() => {
-      requestClose()
-    })
+    }
+
+    if (isTauri) {
+      void Promise.all([
+        listen<void>('hud:open', handleOpen),
+        listen<void>('hud:close', requestClose)
+      ])
+        .then(([offOpen, offClose]) => {
+          if (cancelled) {
+            offOpen()
+            offClose()
+            return
+          }
+          unsubOpen = offOpen
+          unsubClose = offClose
+          void rustHud.ready()
+        })
+        .catch(() => {
+          if (!cancelled) void rustHud.ready()
+        })
+    } else {
+      unsubOpen = rustHud.onOpen(handleOpen)
+      unsubClose = rustHud.onClose(requestClose)
+      void rustHud.ready()
+    }
 
     const onKey = (ev: KeyboardEvent): void => {
       if (ev.key === 'Escape') {
@@ -99,9 +123,10 @@ export default function HudOverlay(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => {
+      cancelled = true
       clearTimers()
-      unsubOpen()
-      unsubClose()
+      unsubOpen?.()
+      unsubClose?.()
       window.removeEventListener('keydown', onKey)
     }
   }, [triggerOpen, requestClose])
@@ -109,15 +134,13 @@ export default function HudOverlay(): JSX.Element {
   return (
     <MotionConfig reducedMotion="user">
       {account !== null && (
-        <Suspense fallback={null}>
-          <SpatialHud
-            account={account ?? FALLBACK_ACCOUNT}
-            overlay
-            open={open}
-            hotkey={hotkey}
-            onRequestClose={requestClose}
-          />
-        </Suspense>
+        <SpatialHud
+          account={account ?? FALLBACK_ACCOUNT}
+          overlay
+          open={open}
+          hotkey={hotkey}
+          onRequestClose={requestClose}
+        />
       )}
       {account === null && (
         <motion.div

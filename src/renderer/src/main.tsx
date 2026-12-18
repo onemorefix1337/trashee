@@ -1,11 +1,13 @@
+/* eslint-disable react-refresh/only-export-components */
 import './assets/main.css'
 import { installTauriBridge } from './lib/tauri-bridge'
 import { installWebviewGuard } from './lib/webview-guard'
 
-import { StrictMode } from 'react'
+import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
-import HudOverlay from './components/HudOverlay'
+
+const App = lazy(() => import('./App'))
+const HudOverlay = lazy(() => import('./components/HudOverlay'))
 
 installTauriBridge()
 installWebviewGuard()
@@ -21,5 +23,7 @@ if (isHudWindow) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>{isHudWindow ? <HudOverlay /> : <App />}</StrictMode>
+  <StrictMode>
+    <Suspense fallback={null}>{isHudWindow ? <HudOverlay /> : <App />}</Suspense>
+  </StrictMode>
 )
