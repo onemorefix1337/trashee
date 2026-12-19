@@ -845,13 +845,8 @@ export function resetPlayer(): void {
   })
 }
 
-if (isTauri) {
-  const isHudWin =
-    Boolean((window as unknown as { __TRASHEE_HUD__?: boolean }).__TRASHEE_HUD__) ||
-    new URLSearchParams(window.location.search).get('hud') === '1'
-  if (!isHudWin) {
-    void rustAudio.setVolume(audio.volume)
-  }
+export function refreshPlayerFromRust(): void {
+  if (!isTauri) return
   void Promise.all([rustAudio.getSnapshot(), rustAudio.getState()]).then(([snap, st]) => {
     syncingFromRust = true
     try {
@@ -873,6 +868,16 @@ if (isTauri) {
       syncingFromRust = false
     }
   })
+}
+
+if (isTauri) {
+  const isHudWin =
+    Boolean((window as unknown as { __TRASHEE_HUD__?: boolean }).__TRASHEE_HUD__) ||
+    new URLSearchParams(window.location.search).get('hud') === '1'
+  if (!isHudWin) {
+    void rustAudio.setVolume(audio.volume)
+  }
+  refreshPlayerFromRust()
 
   rustAudio.onState((st) => {
     set({

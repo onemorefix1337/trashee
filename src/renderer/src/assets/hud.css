@@ -1503,15 +1503,15 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
 
 .hud-ambient-lyrics {
   position: relative;
-  height: clamp(220px, 34vh, 330px);
+  height: clamp(240px, 38vh, 420px);
   overflow: hidden;
-  padding: 6px 0;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 80%, transparent 100%);
+  padding: 10px 36px 10px 10px;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%);
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
     #000 18%,
-    #000 80%,
+    #000 82%,
     transparent 100%
   );
 }
@@ -1520,6 +1520,7 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  width: 100%;
   will-change: transform;
   transition: transform 0.54s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -1528,10 +1529,15 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   background: transparent;
   border: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-break: normal;
   text-align: left;
-  font-size: clamp(19px, 2.2vw, 28px);
+  font-size: clamp(18px, 2vw, 26px);
   font-weight: 600;
-  line-height: 1.24;
+  line-height: 1.28;
   letter-spacing: -0.02em;
   color: rgba(255, 255, 255, 0.88);
   cursor: pointer;
@@ -1549,7 +1555,7 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
 
 .hud-lyric-line.current {
   color: #ffffff;
-  transform: scale(1.045) translateX(6px);
+  transform: scale(1.03) translateX(4px);
   text-shadow:
     0 0 28px rgba(var(--hud-accent), 0.7),
     0 4px 16px rgba(0, 0, 0, 0.6);
@@ -1656,8 +1662,14 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   .hud-ambient-badge {
     margin: 0 auto 4px;
   }
+  .hud-ambient-lyrics {
+    padding: 10px 20px;
+  }
   .hud-lyric-line {
     text-align: center;
     transform-origin: center;
+  }
+  .hud-lyric-line.current {
+    transform: scale(1.03);
   }
 }

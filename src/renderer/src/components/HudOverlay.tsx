@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { MotionConfig, motion } from 'motion/react'
 import type { Account } from '../../../shared/types'
 import { isTauri, rustAudio, rustHud } from '../lib/tauri-bridge'
-import { loadLikedIds } from '../store/player'
+import { loadLikedIds, refreshPlayerFromRust } from '../store/player'
 import SpatialHud from './SpatialHud'
 import ToastHost from './ToastHost'
 
@@ -83,6 +83,7 @@ export default function HudOverlay(): JSX.Element {
 
     const handleOpen = (): void => {
       triggerOpen()
+      refreshPlayerFromRust()
       void loadLikedIds()
       void window.api.restoreSession().then((res) => {
         if (res.status === 'ok') {

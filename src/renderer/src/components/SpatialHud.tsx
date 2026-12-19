@@ -377,12 +377,21 @@ export default function SpatialHud({
     const vp = lyricsViewportRef.current
     const tr = lyricsTrackRef.current
     if (!vp || !tr) return
-    const idx = Math.max(0, activeLyricIdx)
-    const el = lyricLineRefs.current[idx]
-    if (!el) return
-    const center = el.offsetTop + el.offsetHeight * 0.5
-    const y = Math.round(vp.clientHeight * 0.38 - center)
-    tr.style.transform = `translate3d(0, ${y}px, 0)`
+
+    const align = (): void => {
+      const idx = Math.max(0, activeLyricIdx)
+      const el = lyricLineRefs.current[idx]
+      if (!el) return
+      const center = el.offsetTop + el.offsetHeight * 0.5
+      const y = Math.round(vp.clientHeight * 0.42 - center)
+      tr.style.transform = `translate3d(0, ${y}px, 0)`
+    }
+
+    align()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(align)
+    ro.observe(vp)
+    return () => ro.disconnect()
   }, [activeLyricIdx, view, syncedLines])
 
   const currentLyricWhisper =

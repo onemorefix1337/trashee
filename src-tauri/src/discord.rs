@@ -1,31 +1,155 @@
 use crate::types::PresenceInfo;
 use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, Sender};
 
 const CLIENT_ID: &str = "1494997149994160259";
 
-struct DiscordInner {
-    enabled: bool,
-    last_info: Option<PresenceInfo>,
-    client: Option<DiscordIpcClient>,
+enum DiscordCmd {
+    SetEnabled(bool),
+    Update(Option<PresenceInfo>),
 }
 
+/// Non-blocking Discord Rich Presence manager.
+/// All named-pipe I/O runs on a single dedicated worker thread so the UI thread
+/// can never stall or deadlock when Discord is busy, restarting, or closing.
 pub struct DiscordManager {
-    inner: Arc<Mutex<DiscordInner>>,
+    tx: Sender<DiscordCmd>,
 }
 
 impl DiscordManager {
     pub fn new() -> Self {
-        Self {
-            inner: Arc::new(Mutex::new(DiscordInner {
-                enabled: false,
-                last_info: None,
-                client: None,
-            })),
-        }
+        let (tx, rx) = mpsc::channel::<DiscordCmd>();
+        std::thread::Builder::new()
+            .name("trashee-discord-rpc".to_string())
+            .spawn(move || {
+                let mut enabled = false;
+                let mut last_info: Option<PresenceInfo> = None;
+                let mut client: Option<DiscordIpcClient> = None;
+
+                while let Ok(cmd) = rx.recv() {
+                    // Coalesce queued commands so rapid seeks/toggles never backlog pipe I/O.
+                    let mut latest_enabled: Option<bool> = None;
+                    let mut latest_info: Option<Option<PresenceInfo>> = None;
+                    match cmd {
+                        DiscordCmd::SetEnabled(on) => latest_enabled = Some(on),
+                        DiscordCmd::Update(info) => latest_info = Some(info),
+                    }
+                    while let Ok(next) = rx.try_recv() {
+                        match next {
+                            DiscordCmd::SetEnabled(on) => latest_enabled = Some(on),
+                            DiscordCmd::Update(info) => latest_info = Some(info),
+                        }
+                    }
+
+                    if let Some(info) = latest_info {
+                        last_info = info;
+                    }
+                    if let Some(on) = latest_enabled {
+                        enabled = on;
+                        if !on {
+                            if let Some(mut ipc) = client.take() {
+                                let _ = ipc.clear_activity();
+                                let _ = ipc.close();
+                            }
+                            continue;
+                        }
+                    }
+
+                    if !enabled {
+                        continue;
+                    }
+
+                    let Some(ref info) = last_info else {
+                        if let Some(ref mut ipc) = client {
+                            if ipc.clear_activity().is_err() {
+                                let _ = ipc.close();
+                                client = None;
+                            }
+                        }
+                        continue;
+                    };
+
+                    if client.is_none() {
+                        if let Ok(mut ipc) = DiscordIpcClient::new(CLIENT_ID) {
+                            if ipc.connect().is_ok() {
+                                client = Some(ipc);
+                            }
+                        }
+                    }
+
+                    if let Some(ref mut ipc) = client {
+                        let details = clamp_rpc_text(&info.title, "trashee");
+                        let state = clamp_rpc_text(&info.artist, "Яндекс Музыка");
+
+                        let mut act = activity::Activity::new()
+                            .details(&details)
+                            .state(&state)
+                            .activity_type(activity::ActivityType::Listening);
+
+                        if info.duration_sec > 0.0 {
+                            let now = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs() as i64)
+                                .unwrap_or(0);
+                            let pos = (info.position_sec.max(0.0)).round() as i64;
+                            let dur = info.duration_sec.round() as i64;
+                            let start = now - pos;
+                            let end = start + dur.max(1);
+                            act = act.timestamps(activity::Timestamps::new().start(start).end(end));
+                        }
+
+                        let cover_opt = info
+                            .cover_url
+                            .as_deref()
+                            .filter(|u| u.starts_with("https://") && u.len() <= 256);
+                        if let Some(cover) = cover_opt {
+                            act = act.assets(activity::Assets::new().large_image(cover));
+                        }
+
+                        if ipc.set_activity(act).is_err() {
+                            let _ = ipc.close();
+                            client = None;
+                            // Retry once with a fresh connection in case Discord restarted.
+                            if let Ok(mut fresh) = DiscordIpcClient::new(CLIENT_ID) {
+                                if fresh.connect().is_ok() {
+                                    let mut retry_act = activity::Activity::new()
+                                        .details(&details)
+                                        .state(&state)
+                                        .activity_type(activity::ActivityType::Listening);
+                                    if info.duration_sec > 0.0 {
+                                        let now = std::time::SystemTime::now()
+                                            .duration_since(std::time::UNIX_EPOCH)
+                                            .map(|d| d.as_secs() as i64)
+                                            .unwrap_or(0);
+                                        let pos = (info.position_sec.max(0.0)).round() as i64;
+                                        let dur = info.duration_sec.round() as i64;
+                                        let start = now - pos;
+                                        let end = start + dur.max(1);
+                                        retry_act = retry_act.timestamps(
+                                            activity::Timestamps::new().start(start).end(end),
+                                        );
+                                    }
+                                    if let Some(cover) = cover_opt {
+                                        retry_act = retry_act
+                                            .assets(activity::Assets::new().large_image(cover));
+                                    }
+                                    if fresh.set_activity(retry_act).is_ok() {
+                                        client = Some(fresh);
+                                    } else {
+                                        let _ = fresh.close();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+            .ok();
+
+        Self { tx }
     }
 
-    pub fn is_available(&self) -> bool {
+    pub fn check_available() -> bool {
         #[cfg(windows)]
         {
             (0..=9).any(|i| {
@@ -52,124 +176,18 @@ impl DiscordManager {
     }
 
     pub fn set_enabled(&self, on: bool) {
-        let pending = {
-            let Ok(mut g) = self.inner.lock() else {
-                return;
-            };
-            g.enabled = on;
-            if !on {
-                if let Some(mut ipc) = g.client.take() {
-                    let _ = ipc.clear_activity();
-                    let _ = ipc.close();
-                }
-                None
-            } else {
-                g.last_info.clone()
-            }
-        };
-        if on {
-            if let Some(info) = pending {
-                self.update(Some(info));
-            }
-        }
+        let _ = self.tx.send(DiscordCmd::SetEnabled(on));
     }
 
     pub fn update(&self, info: Option<PresenceInfo>) {
-        let should_send = {
-            let Ok(mut g) = self.inner.lock() else {
-                return;
-            };
-            g.last_info = info.clone();
-            g.enabled
-        };
-        if !should_send {
-            return;
-        }
-
-        let inner_arc = Arc::clone(&self.inner);
-        std::thread::spawn(move || {
-            let Ok(mut g) = inner_arc.lock() else {
-                return;
-            };
-            if !g.enabled {
-                return;
-            }
-            let Some(info) = info else {
-                if let Some(ref mut ipc) = g.client {
-                    let _ = ipc.clear_activity();
-                }
-                return;
-            };
-
-            if g.client.is_none() {
-                if let Ok(mut ipc) = DiscordIpcClient::new(CLIENT_ID) {
-                    if ipc.connect().is_ok() {
-                        g.client = Some(ipc);
-                    }
-                }
-            }
-
-            if let Some(ref mut ipc) = g.client {
-                let details = clamp_rpc_text(&info.title, "trashee");
-                let state = clamp_rpc_text(&info.artist, "Яндекс Музыка");
-
-                let mut act = activity::Activity::new()
-                    .details(&details)
-                    .state(&state)
-                    .activity_type(activity::ActivityType::Listening);
-
-                if info.duration_sec > 0.0 {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs() as i64)
-                        .unwrap_or(0);
-                    let pos = (info.position_sec.max(0.0)).round() as i64;
-                    let dur = info.duration_sec.round() as i64;
-                    let start = now - pos;
-                    let end = start + dur.max(1);
-                    act = act.timestamps(activity::Timestamps::new().start(start).end(end));
-                }
-
-                let cover_opt = info
-                    .cover_url
-                    .as_deref()
-                    .filter(|u| u.starts_with("https://") && u.len() <= 256);
-                if let Some(cover) = cover_opt {
-                    act = act.assets(activity::Assets::new().large_image(cover));
-                }
-
-                if ipc.set_activity(act).is_err() {
-                    let _ = ipc.close();
-                    g.client = None;
-                    if let Ok(mut fresh) = DiscordIpcClient::new(CLIENT_ID) {
-                        if fresh.connect().is_ok() {
-                            let mut retry_act = activity::Activity::new()
-                                .details(&details)
-                                .state(&state)
-                                .activity_type(activity::ActivityType::Listening);
-                            if let Some(cover) = cover_opt {
-                                retry_act =
-                                    retry_act.assets(activity::Assets::new().large_image(cover));
-                            }
-                            if fresh.set_activity(retry_act).is_ok() {
-                                g.client = Some(fresh);
-                            } else {
-                                let _ = fresh.close();
-                            }
-                        }
-                    }
-                }
-            }
-        });
+        let _ = self.tx.send(DiscordCmd::Update(info));
     }
 }
 
 fn clamp_rpc_text(raw: &str, fallback: &str) -> String {
     let trimmed = raw.trim();
-    let base = if trimmed.is_empty() { fallback } else { trimmed };
-    let mut out: String = base.chars().take(120).collect();
-    if out.chars().count() < 2 {
-        out.push(' ');
+    if trimmed.chars().count() < 2 {
+        return fallback.to_string();
     }
-    out
+    trimmed.chars().take(120).collect()
 }

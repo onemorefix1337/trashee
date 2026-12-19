@@ -502,16 +502,22 @@ async fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn app_copy(text: String) {
-    if let Ok(mut cb) = arboard::Clipboard::new() {
-        let _ = cb.set_text(text);
-    }
+async fn app_copy(text: String) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(mut cb) = arboard::Clipboard::new() {
+            let _ = cb.set_text(text);
+        }
+    })
+    .await;
 }
 
 #[tauri::command]
-fn app_open_external(url: String) {
+async fn app_open_external(url: String) {
     if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("spotify:") {
-        let _ = open::that(url);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = open::that(url);
+        })
+        .await;
     }
 }
 
@@ -757,6 +763,8 @@ async fn ym_wave_feedback(
 
 #[tauri::command]
 async fn player_sync_queue(
+    app: AppHandle,
+    window: tauri::Window,
     state: State<'_, AppState>,
     queue: Vec<Track>,
     index: isize,
@@ -764,20 +772,29 @@ async fn player_sync_queue(
     repeat: String,
     wave: Option<WaveState>,
 ) -> Result<(), String> {
-    let mut snap = state.snapshot.write().await;
-    let queue_changed = snap.queue.len() != queue.len()
-        || snap
-            .queue
-            .first()
-            .map(|t| &t.id)
-            != queue.first().map(|t| &t.id);
-    snap.queue = queue;
-    snap.index = index;
-    snap.shuffle = shuffle;
-    snap.repeat = repeat;
-    snap.wave = wave;
-    if queue_changed {
-        *state.shuffle_pass.lock().unwrap() = None;
+    let snapshot = {
+        let mut snap = state.snapshot.write().await;
+        let queue_changed = snap.queue.len() != queue.len()
+            || snap
+                .queue
+                .first()
+                .map(|t| &t.id)
+                != queue.first().map(|t| &t.id);
+        snap.queue = queue;
+        snap.index = index;
+        snap.shuffle = shuffle;
+        snap.repeat = repeat;
+        snap.wave = wave;
+        if queue_changed {
+            *state.shuffle_pass.lock().unwrap() = None;
+        }
+        snap.clone()
+    };
+    let sender = window.label();
+    for label in app.webview_windows().keys() {
+        if label != sender {
+            let _ = app.emit_to(label, "player:snapshot", snapshot.clone());
+        }
     }
     Ok(())
 }
@@ -913,20 +930,29 @@ async fn cache_prefetch(state: State<'_, AppState>, id: String) -> Result<(), St
 }
 
 #[tauri::command]
-fn cache_info(state: State<'_, AppState>) -> CacheInfo {
-    let (stream, _) = dir_size_and_count("stream");
-    let (offline, offline_tracks) = dir_size_and_count("offline");
-    CacheInfo {
+async fn cache_info(state: State<'_, AppState>) -> Result<CacheInfo, String> {
+    let collections = state.offline.list();
+    let (stream, offline, offline_tracks) = tauri::async_runtime::spawn_blocking(|| {
+        let (stream, _) = dir_size_and_count("stream");
+        let (offline, offline_tracks) = dir_size_and_count("offline");
+        (stream, offline, offline_tracks)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(CacheInfo {
         stream,
         offline,
         offline_tracks,
-        collections: state.offline.list(),
-    }
+        collections,
+    })
 }
 
 #[tauri::command]
-fn cache_clear_stream() {
-    clear_cache_place("stream");
+async fn cache_clear_stream() {
+    let _ = tauri::async_runtime::spawn_blocking(|| {
+        clear_cache_place("stream");
+    })
+    .await;
 }
 
 #[tauri::command]
@@ -1018,18 +1044,23 @@ async fn track_download(
 }
 
 #[tauri::command]
-fn app_reveal(path: String) {
-    let p = std::path::PathBuf::from(&path);
-    if let Some(parent) = p.parent() {
-        if parent == downloads_dir() {
-            let _ = open::that(parent);
+async fn app_reveal(path: String) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let p = std::path::PathBuf::from(&path);
+        if let Some(parent) = p.parent() {
+            if parent == downloads_dir() {
+                let _ = open::that(parent);
+            }
         }
-    }
+    })
+    .await;
 }
 
 #[tauri::command]
-fn discord_available(state: State<'_, AppState>) -> bool {
-    state.discord.is_available()
+async fn discord_available() -> bool {
+    tauri::async_runtime::spawn_blocking(discord::DiscordManager::check_available)
+        .await
+        .unwrap_or(false)
 }
 
 #[tauri::command]
