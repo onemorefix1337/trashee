@@ -34,6 +34,7 @@ import {
   toggleShuffle
 } from './player'
 import { getSettings, subscribeSettings, updateSettings } from './settings'
+import { playUiSound } from '../lib/ui-sounds'
 import { showToast } from './toast'
 
 export type VoicePhase = 'off' | 'starting' | 'listening' | 'error'
@@ -249,6 +250,7 @@ function decide(
     return 'повтор, пропущен'
   }
   lastAction = { type: verdict.action.type, at: now }
+  playUiSound('voiceOk')
   if (verdict.action.type !== 'nowPlaying') showToast(`Голос: ${labelOf(verdict.action)}`)
   run(verdict.action)
   return `${labelOf(verdict.action)}${voice}`
@@ -384,12 +386,14 @@ function onEvent(event: VoiceEvent): void {
       set({ level: event.level, threshold: event.threshold })
       break
     case 'listening':
+      playUiSound('voiceStart')
       set({ phase: 'listening', error: null })
       pushConfig()
       break
     case 'error':
       listening = false
       void window.api.voiceListen(false)
+      playUiSound('error')
       set({ phase: 'error', error: event.message })
       break
   }

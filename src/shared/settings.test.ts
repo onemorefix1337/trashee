@@ -40,7 +40,22 @@ test('valid settings survive a round trip', () => {
     prefetchNext: false,
     speed: 1.25,
     eqPreset: 'bass',
-    eqGains: EQ_PRESETS[1].gains
+    eqGains: EQ_PRESETS[1].gains,
+    visualizerStyle: 'wave',
+    glassStyle: 'solid',
+    ambientTheme: 'vinyl',
+    keepAwakeAmbient: false,
+    uiSounds: false,
+    uiSoundsVolume: 0.45,
+    quietAutostart: false,
+    soundscape: 'rain',
+    cacheLimitMb: 1024,
+    waveMood: 'calm',
+    waveDiversity: 'discover',
+    waveLanguage: 'russian',
+    whisperTier: 'ultra',
+    whisperLanguage: 'ru',
+    whisperAuto: true
   }
   assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(saved))), saved)
 })

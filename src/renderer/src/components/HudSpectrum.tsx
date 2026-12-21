@@ -1,6 +1,7 @@
 import { useEffect, useRef, type JSX } from 'react'
 import { rustAudio } from '../lib/tauri-bridge'
 import { usePlayer } from '../store/player'
+import { useSettings } from '../store/settings'
 import type { Rgb } from '../lib/cover'
 
 const BANDS = 32
@@ -32,14 +33,21 @@ export default function HudSpectrum({
 }): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const playing = usePlayer((s) => s.playing)
+  const visStyle = useSettings((s) => s.visualizerStyle)
   const accentRef = useRef<Rgb>(accentRgb)
   const playingRef = useRef(playing)
+  const styleRef = useRef(visStyle)
   const wakeRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     accentRef.current = accentRgb
     wakeRef.current?.()
   }, [accentRgb])
+
+  useEffect(() => {
+    styleRef.current = visStyle
+    wakeRef.current?.()
+  }, [visStyle])
 
   useEffect(() => {
     playingRef.current = playing
@@ -206,22 +214,47 @@ export default function HudSpectrum({
         }
 
         if (gradHarmonic && gradPrimary) {
-          drawRibbon(
-            ysHarmonic,
-            baseY,
-            gradHarmonic,
-            'rgba(244, 240, 255, 0.04)',
-            'rgba(255, 255, 255, 0.16)',
-            0.9
-          )
-          drawRibbon(
-            ysPrimary,
-            baseY,
-            gradPrimary,
-            `rgba(${r}, ${g}, ${b}, 0.14)`,
-            `rgba(${r}, ${g}, ${b}, ${variant === 'dock' ? 0.48 : 0.56})`,
-            variant === 'dock' ? 1.1 : 1.4
-          )
+          const curStyle = styleRef.current
+          if (curStyle === 'bars' || curStyle === 'radial') {
+            const count = curStyle === 'radial' ? 40 : 48
+            const step = width / count
+            const bw = Math.max(2, step * 0.56)
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${variant === 'dock' ? 0.3 : variant === 'fullscreen' ? 0.2 : 0.36})`
+            for (let i = 0; i < count; i++) {
+              const u = curStyle === 'radial' ? Math.abs(i / (count - 1) - 0.5) * 2 : i / (count - 1)
+              const bIdx = Math.min(BANDS - 1, Math.floor(u * (BANDS - 1)))
+              const env = envLut[Math.min(CURVE_POINTS - 1, Math.floor((i / (count - 1)) * (CURVE_POINTS - 1)))]
+              const bh = Math.max(2, blurred[bIdx] * (0.4 + env * 0.65) * amp * 0.92)
+              const x = i * step + (step - bw) * 0.5
+              const y = curStyle === 'radial' ? (height - bh) * 0.68 : baseY - bh
+              ctx.beginPath()
+              ctx.roundRect(x, y, bw, bh, bw * 0.5)
+              ctx.fill()
+            }
+          } else if (curStyle === 'minimal') {
+            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.58)`
+            ctx.lineWidth = 1.6
+            ctx.beginPath()
+            traceCurve(ysPrimary)
+            ctx.stroke()
+          } else {
+            drawRibbon(
+              ysHarmonic,
+              baseY,
+              gradHarmonic,
+              'rgba(244, 240, 255, 0.04)',
+              'rgba(255, 255, 255, 0.16)',
+              0.9
+            )
+            drawRibbon(
+              ysPrimary,
+              baseY,
+              gradPrimary,
+              `rgba(${r}, ${g}, ${b}, 0.14)`,
+              `rgba(${r}, ${g}, ${b}, ${variant === 'dock' ? 0.48 : 0.56})`,
+              variant === 'dock' ? 1.1 : 1.4
+            )
+          }
         }
       }
 

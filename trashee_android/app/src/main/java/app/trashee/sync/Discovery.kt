@@ -73,12 +73,13 @@ suspend fun discoverComputers(context: Context, waitMs: Long = 1500): List<Found
                 runCatching { physNet.bindSocket(socket) }
             }
             socket.broadcast = true
-            socket.soTimeout = 250
+            socket.soTimeout = 100
             val ask = DISCOVER_MESSAGE.toByteArray()
             for (target in broadcastAddresses(context)) {
                 runCatching { socket.send(DatagramPacket(ask, ask.size, target, DISCOVERY_PORT)) }
             }
-            val deadline = System.currentTimeMillis() + waitMs
+            var deadline = System.currentTimeMillis() + waitMs
+            var gotFirst = false
             val buffer = ByteArray(2048)
             while (System.currentTimeMillis() < deadline) {
                 val packet = DatagramPacket(buffer, buffer.size)
@@ -88,7 +89,14 @@ suspend fun discoverComputers(context: Context, waitMs: Long = 1500): List<Found
                     continue
                 }
                 val host = packet.address.hostAddress ?: continue
-                parseDiscoveryReply(String(packet.data, 0, packet.length), host)?.let { found[it.id.ifEmpty { host }] = it }
+                parseDiscoveryReply(String(packet.data, 0, packet.length), host)?.let {
+                    found[it.id.ifEmpty { host }] = it
+                    if (!gotFirst) {
+                        gotFirst = true
+                        // Stop shortly after the first reply instead of blocking the full waitMs.
+                        deadline = minOf(deadline, System.currentTimeMillis() + 180L)
+                    }
+                }
             }
         }
     } catch (_: Exception) {

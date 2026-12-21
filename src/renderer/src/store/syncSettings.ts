@@ -5,6 +5,7 @@ export interface Pairing {
   code: string
   expiresAt: number
   addresses: string[]
+  qrPayload?: string
 }
 
 /** The pairing code that is open right now, and the buttons around it. */

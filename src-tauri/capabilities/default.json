@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for trashee main, mini and hud windows",
-  "windows": ["main", "mini", "hud", "voice"],
+  "description": "Default capability for trashee main, mini, hud, voice and update_overlay windows",
+  "windows": ["main", "mini", "hud", "voice", "update_overlay"],
   "permissions": [
     "core:default",
     "core:event:default",

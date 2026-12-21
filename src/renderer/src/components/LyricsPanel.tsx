@@ -2,8 +2,17 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { motion } from 'motion/react'
 import { LYRIC_LEAD_SECONDS, activeLine } from '../../../shared/lrc'
 import type { Lyrics, Track } from '../../../shared/types'
-import { cachedLyrics, loadLyrics } from '../lib/lyrics'
+import { cachedLyrics, loadLyrics, subscribeLyrics } from '../lib/lyrics'
+import { isTauri } from '../lib/tauri-bridge'
 import { seek, usePlayer } from '../store/player'
+import { useSettings } from '../store/settings'
+import {
+  cancelWhisperTranscription,
+  getWhisperStatus,
+  transcribeWithWhisper,
+  useWhisper
+} from '../store/whisper'
+import QuoteCardDialog from './QuoteCardDialog'
 
 const USER_SCROLL_PAUSE_MS = 3500
 
@@ -20,10 +29,24 @@ const opacityFor = (distance: number): number =>
 export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const [load, setLoad] = useState<Load | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [lyricsTick, setLyricsTick] = useState(0)
   const [copiedText, setCopiedText] = useState(false)
+  const [quoteOpen, setQuoteOpen] = useState(false)
+  const autoTriedRef = useRef<string>('')
+  const whisperAuto = useSettings((s) => s.whisperAuto)
+  const whisperTier = useSettings((s) => s.whisperTier)
+  const whisperProgress = useWhisper((s) =>
+    s.progress && s.progress.trackId === track.id ? s.progress : null
+  )
   const box = useRef<HTMLDivElement>(null)
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const pausedUntil = useRef(0)
+
+  useEffect(() => {
+    return subscribeLyrics((id) => {
+      if (id === track.id || id === '*') setLyricsTick((n) => n + 1)
+    })
+  }, [track.id])
 
   useEffect(() => {
     if (cachedLyrics(track.id)) return
@@ -37,10 +60,24 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   }, [track, attempt])
 
   const own = load?.id === track.id ? load : null
+  // lyricsTick forces re-read when Whisper streams new lines into the shared cache
+  void lyricsTick
   const lyrics = cachedLyrics(track.id) ?? own?.lyrics ?? null
-  const failed = own?.failed === true
+  const failed = own?.failed === true && !lyrics
   const lines = lyrics?.synced ?? null
   const active = usePlayer((s) => (lines ? activeLine(lines, s.position + LYRIC_LEAD_SECONDS) : -1))
+  const transcribing =
+    whisperProgress?.status === 'starting' || whisperProgress?.status === 'running'
+
+  useEffect(() => {
+    if (!isTauri || !whisperAuto || !lyrics || lines || lyrics.instrumental || transcribing) return
+    if (autoTriedRef.current === track.id) return
+    const st = getWhisperStatus()
+    const ready = st?.cliAvailable && st.models.some((m) => m.id === whisperTier && m.status === 'ready')
+    if (!ready) return
+    autoTriedRef.current = track.id
+    void transcribeWithWhisper(track, false)
+  }, [track, lyrics, lines, whisperAuto, whisperTier, transcribing])
 
   const scrollRaf = useRef(0)
 
@@ -103,18 +140,30 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
     body = (
       <div className="lyrics-note">
         <p className="muted">Не удалось загрузить текст</p>
-        <button
-          className="chip"
-          onClick={() => {
-            setLoad(null)
-            setAttempt((n) => n + 1)
-          }}
-        >
-          Повторить
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <button
+            className="chip"
+            onClick={() => {
+              setLoad(null)
+              setAttempt((n) => n + 1)
+            }}
+          >
+            Повторить
+          </button>
+          {isTauri && (
+            <button
+              className="chip accent"
+              type="button"
+              disabled={transcribing}
+              onClick={() => void transcribeWithWhisper(track, true)}
+            >
+              Распознать (Whisper)
+            </button>
+          )}
+        </div>
       </div>
     )
-  } else if (!lyrics) {
+  } else if (!lyrics && !transcribing) {
     body = (
       <div className="lyrics-loading" aria-hidden="true">
         {[62, 80, 48, 70, 56].map((width, i) => (
@@ -122,7 +171,7 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
         ))}
       </div>
     )
-  } else if (lines) {
+  } else if (lines && lines.length > 0) {
     body = (
       <>
         {lines.map((line, i) => {
@@ -132,7 +181,7 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
             active < 0 ? 0.45 : isCur ? 1 : i === active + 1 ? 0.64 : opacityFor(distance)
           return (
             <motion.p
-              key={i}
+              key={`${i}-${line.time}`}
               ref={(element) => {
                 lineRefs.current[i] = element
               }}
@@ -151,18 +200,38 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
         })}
       </>
     )
-  } else if (lyrics.text) {
+  } else if (lyrics?.text) {
     body = <p className="lyrics-plain">{lyrics.text}</p>
+  } else if (transcribing) {
+    body = (
+      <div className="lyrics-note">
+        <p className="muted">
+          Распознаю текст локально…{whisperProgress?.percent ? ` ${whisperProgress.percent}%` : ''}
+        </p>
+        <button className="chip" type="button" onClick={cancelWhisperTranscription}>
+          Отменить
+        </button>
+      </div>
+    )
   } else {
     body = (
       <div className="lyrics-note">
         <p className="muted">
-          {lyrics.instrumental ? 'Инструментальный трек, слов нет' : 'Для этого трека текста нет'}
+          {lyrics?.instrumental ? 'Инструментальный трек, слов нет' : 'Для этого трека текста нет'}
         </p>
+        {isTauri && !lyrics?.instrumental && (
+          <button
+            className="chip accent"
+            type="button"
+            onClick={() => void transcribeWithWhisper(track, true)}
+          >
+            Распознать (Whisper)
+          </button>
+        )}
       </div>
     )
   }
-  const hasText = lyrics !== null && (lines !== null || !!lyrics.text)
+  const hasText = lyrics !== null && ((lines !== null && lines.length > 0) || !!lyrics.text)
 
   const copyLyrics = (): void => {
     const raw = lines
@@ -178,6 +247,13 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
     })
   }
 
+  const quoteLines = lines
+    ? lines.map((l) => l.text.trim()).filter(Boolean)
+    : (lyrics?.text ?? '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+
   return (
     <div
       ref={box}
@@ -185,6 +261,16 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
       onWheel={pauseFollowing}
       onTouchMove={pauseFollowing}
     >
+      {transcribing && hasText && (
+        <div className="lyrics-note" style={{ padding: '8px 0 12px', flexDirection: 'row', gap: 10 }}>
+          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+            Whisper распознаёт дальше…{whisperProgress?.percent ? ` ${whisperProgress.percent}%` : ''}
+          </p>
+          <button className="chip" type="button" onClick={cancelWhisperTranscription}>
+            Стоп
+          </button>
+        </div>
+      )}
       {body}
       {hasText && (
         <div className="lyrics-foot">
@@ -201,11 +287,31 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
               {lines ? ' · с синхронизацией' : ' · без синхронизации'}
             </p>
           )}
-          <button className="chip" type="button" onClick={copyLyrics}>
-            {copiedText ? 'Скопировано' : 'Скопировать текст'}
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {isTauri && !transcribing && (
+              <button
+                className="chip"
+                type="button"
+                onClick={() => void transcribeWithWhisper(track, true)}
+              >
+                Пересчитать (Whisper)
+              </button>
+            )}
+            <button className="chip" type="button" onClick={() => setQuoteOpen(true)}>
+              Карточка
+            </button>
+            <button className="chip" type="button" onClick={copyLyrics}>
+              {copiedText ? 'Скопировано' : 'Скопировать текст'}
+            </button>
+          </div>
         </div>
       )}
+      <QuoteCardDialog
+        open={quoteOpen}
+        track={track}
+        lines={quoteLines}
+        onClose={() => setQuoteOpen(false)}
+      />
     </div>
   )
 }

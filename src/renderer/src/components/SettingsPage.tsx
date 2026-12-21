@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { miniShortcut } from '../../../shared/mini'
 import { SPEEDS, closeToTrayOn, type MotionLevel } from '../../../shared/settings'
+import { WHISPER_LANGUAGES, WHISPER_TIERS, type WhisperLanguage, type WhisperTier } from '../../../shared/whisper'
 import { ENROLL_PHRASES, VOICE_COMMANDS, type SpeakerStrictness } from '../../../shared/voice'
 import type { Account, Quality } from '../../../shared/types'
 import { formatBytes as sizeText, removeOffline, useCacheInfo } from '../store/offline'
@@ -14,12 +15,12 @@ import {
   useMiniVisible
 } from '../store/mini'
 import { DEFAULT_MINI_LOOK, MINI_LIMITS } from '../../../shared/mini'
-import { isTauri, rustHud, rustSystem } from '../lib/tauri-bridge'
+import { isTauri, rustBackup, rustCache, rustHud, rustScrobble, rustSystem } from '../lib/tauri-bridge'
 import { trackWord } from '../lib/cover'
-import { updateSettings, useSettings } from '../store/settings'
+import { getSettings, updateSettings, useSettings } from '../store/settings'
 import { showToast } from '../store/toast'
 import { formatBytes, useAppInfo, useUpdate } from '../store/update'
-import EqualizerPanel from './EqualizerPanel'
+import AudioRackPanel from './AudioRackPanel'
 import PositionPicker from './PositionPicker'
 import RangeField from './RangeField'
 import { PairingCode } from './SyncSettings'
@@ -35,6 +36,14 @@ import {
   startEnrollment,
   useVoice
 } from '../store/voice'
+import {
+  cancelWhisperDownload,
+  clearWhisperCache,
+  downloadWhisperModel,
+  refreshWhisperStatus,
+  removeWhisperModel,
+  useWhisper
+} from '../store/whisper'
 import Segmented from './Segmented'
 import Switch from './Switch'
 
@@ -259,6 +268,175 @@ const STRICTNESS_OPTIONS: { value: SpeakerStrictness; label: string }[] = [
 
 const sensitivityText = (value: number): string =>
   `${value < 34 ? 'Низкая' : value < 67 ? 'Средняя' : 'Высокая'} · ${value}`
+
+function WhisperSection(): JSX.Element {
+  const tier = useSettings((s) => s.whisperTier)
+  const language = useSettings((s) => s.whisperLanguage)
+  const auto = useSettings((s) => s.whisperAuto)
+  const status = useWhisper((s) => s.status)
+  const progress = useWhisper((s) => s.progress)
+
+  useEffect(() => {
+    void refreshWhisperStatus()
+  }, [])
+
+  const activeTierInfo = WHISPER_TIERS.find((t) => t.id === tier) ?? WHISPER_TIERS[1]
+  const activeModel = status?.models.find((m) => m.id === tier)
+
+  const engineHint = (): string => {
+    if (!status) return 'Проверяю локальный движок whisper-cli…'
+    if (!status.cliAvailable) {
+      return window.api.platform === 'darwin'
+        ? 'Не найден whisper-cli. Установи через Terminal: brew install whisper-cpp'
+        : 'Не найден whisper-cli. Помести whisper-cli.exe в папку whisper/bin внутри данных trashee.'
+    }
+    const parts = [`Найден: ${status.cliPath ?? 'whisper-cli'}`]
+    parts.push(
+      status.ffmpegAvailable
+        ? 'ffmpeg готов (поддержка .m4a/.aac/.webm)'
+        : 'ffmpeg не найден (поддерживаются только .flac/.mp3/.ogg/.wav)'
+    )
+    return parts.join(' · ')
+  }
+
+  return (
+    <Section title="Тексты песен (Whisper)" index={4}>
+      <Row title="Локальный движок" hint={engineHint()}>
+        <div className="setting-buttons">
+          <span className="setting-value">
+            {status?.cliAvailable ? 'Готов' : status ? 'Не найден' : '…'}
+          </span>
+          <motion.button
+            className="chip"
+            type="button"
+            onClick={() => void refreshWhisperStatus()}
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.93 }}
+          >
+            Проверить
+          </motion.button>
+        </div>
+      </Row>
+
+      <Row
+        title="Режим мощности"
+        hint={`${activeTierInfo.modelLabel} (${activeTierInfo.sizeText}) — ${activeTierInfo.hint}`}
+      >
+        <Segmented<WhisperTier>
+          label="Режим Whisper"
+          options={WHISPER_TIERS.map((t) => ({ value: t.id, label: t.label }))}
+          value={tier}
+          onChange={(value) => updateSettings({ whisperTier: value })}
+        />
+      </Row>
+
+      <Row
+        title="Язык распознавания"
+        hint="«Авто» сам определяет язык трека, но явный выбор чуть точнее и быстрее."
+      >
+        <Segmented<WhisperLanguage>
+          label="Язык Whisper"
+          options={WHISPER_LANGUAGES}
+          value={language}
+          onChange={(value) => updateSettings({ whisperLanguage: value })}
+        />
+      </Row>
+
+      <Row
+        title="Автоматически при отсутствии синхры"
+        hint={
+          activeModel?.status === 'ready'
+            ? 'Если онлайн-источники не нашли синхронный текст, trashee сам запустит локальное распознавание.'
+            : 'Сначала скачай модель для выбранного режима ниже.'
+        }
+      >
+        <Switch
+          label="Автоматическое распознавание текстов"
+          checked={auto}
+          onChange={(checked) => updateSettings({ whisperAuto: checked })}
+        />
+      </Row>
+
+      {WHISPER_TIERS.map((info) => {
+        const model = status?.models.find((m) => m.id === info.id)
+        const isDownloading = model?.status === 'downloading'
+        const isReady = model?.status === 'ready'
+        const pct =
+          isDownloading && model.total > 0
+            ? Math.min(100, Math.round((model.received / model.total) * 100))
+            : 0
+        const hint = isDownloading
+          ? `Скачиваю: ${formatBytes(model.received)} из ${formatBytes(model.total)} (${pct}%)`
+          : isReady
+            ? `${info.modelLabel} · скачано (${formatBytes(model.total)})`
+            : model?.status === 'error'
+              ? model.error ?? 'Ошибка скачивания'
+              : `${info.modelLabel} · ${info.sizeText}`
+        return (
+          <Row
+            key={info.id}
+            title={`Модель: ${info.label}`}
+            hint={hint}
+          >
+            <div className="setting-buttons">
+              {isDownloading ? (
+                <motion.button
+                  className="chip"
+                  type="button"
+                  onClick={() => cancelWhisperDownload(info.id)}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.93 }}
+                >
+                  Отменить
+                </motion.button>
+              ) : isReady ? (
+                <motion.button
+                  className="chip danger"
+                  type="button"
+                  onClick={() => void removeWhisperModel(info.id)}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.93 }}
+                >
+                  Удалить
+                </motion.button>
+              ) : (
+                <motion.button
+                  className="chip accent"
+                  type="button"
+                  disabled={!isTauri}
+                  onClick={() => void downloadWhisperModel(info.id)}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.93 }}
+                >
+                  Скачать
+                </motion.button>
+              )}
+            </div>
+          </Row>
+        )
+      })}
+
+      <Row
+        title="Кеш распознанных текстов"
+        hint={
+          progress?.status === 'running'
+            ? `Сейчас распознаётся трек (${progress.percent ?? 0}%).`
+            : 'Локально сохранённые LRC от Whisper. Они подставляются мгновенно при повторном прослушивании.'
+        }
+      >
+        <motion.button
+          className="chip"
+          type="button"
+          onClick={() => void clearWhisperCache()}
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.93 }}
+        >
+          Очистить кеш
+        </motion.button>
+      </Row>
+    </Section>
+  )
+}
 
 /** Spoken commands: the switch, what the microphone is doing, how picky it is, and what can be said. */
 function VoiceSection(): JSX.Element {
@@ -634,8 +812,8 @@ export default function SettingsPage({
             onChange={(value) => updateSettings({ speed: value })}
           />
         </Row>
-        <Row title="Эквалайзер" hint="Двойной клик по ползунку сбрасывает полосу." stacked>
-          <EqualizerPanel />
+        <Row title="Аудио-рэк и эквалайзер" hint="Модульный DSP (в духе ViPER) без root. Двойной клик по полосе сбрасывает её." stacked>
+          <AudioRackPanel />
         </Row>
       </Section>
 
@@ -662,6 +840,7 @@ export default function SettingsPage({
             onChange={(checked) => updateSettings({ dynamicColors: checked })}
           />
         </Row>
+        <ExtraVisualAndAudioRows />
       </Section>
 
       <Section title="Окно" index={2}>
@@ -798,17 +977,34 @@ export default function SettingsPage({
       </Section>
 
       <VoiceSection />
+      <WhisperSection />
 
       <Section title="Мини-плеер" index={5}>
         <Row
           title="Поверх всех окон"
-          hint="Обложка, трек и кнопки управления в маленькой карточке. Её можно перетащить мышью."
+          hint="Обложка, трек и кнопки управления в маленькой карточке или компактной капсуле Notch."
         >
           <Switch label="Мини-плеер" checked={miniVisible} onChange={toggleMini} />
         </Row>
-        <Row title="Положение" hint="Выбор места возвращает карточку на него после перетаскивания.">
-          <PositionPicker value={miniAnchor} onChange={setMiniAnchor} />
+        <Row
+          title="Форма мини-плеера"
+          hint="Notch закрепляется по верхнему центру (на MacBook сливается с вырезом) и раскрывается при наведении."
+        >
+          <Segmented
+            label="Форма мини-плеера"
+            options={[
+              { value: 'card', label: 'Карточка' },
+              { value: 'notch', label: 'Notch' }
+            ]}
+            value={miniLook.shape === 'notch' ? 'notch' : 'card'}
+            onChange={(shape) => setMiniLook({ shape })}
+          />
         </Row>
+        {miniLook.shape !== 'notch' && (
+          <Row title="Положение" hint="Выбор места возвращает карточку на него после перетаскивания.">
+            <PositionPicker value={miniAnchor} onChange={setMiniAnchor} />
+          </Row>
+        )}
         <Row title="Прозрачность" hint="Фон карточки. Текст и кнопки остаются чёткими.">
           <RangeField
             label="Прозрачность мини-плеера"
@@ -876,6 +1072,8 @@ export default function SettingsPage({
         ))}
       </Section>
 
+      <AdvancedRoadmapSection />
+
       <Section title="Аккаунт" index={8}>
         <Row title={account.login} hint={account.hasPlus ? 'Яндекс Плюс' : 'Без подписки'}>
           <motion.button
@@ -896,5 +1094,248 @@ export default function SettingsPage({
         Яндекс может изменить.
       </p>
     </div>
+  )
+}
+
+function ExtraVisualAndAudioRows(): JSX.Element {
+  const visualizerStyle = useSettings((s) => s.visualizerStyle)
+  const glassStyle = useSettings((s) => s.glassStyle)
+  const ambientTheme = useSettings((s) => s.ambientTheme)
+  const uiSounds = useSettings((s) => s.uiSounds)
+  const uiSoundsVolume = useSettings((s) => s.uiSoundsVolume)
+  const quietAutostart = useSettings((s) => s.quietAutostart)
+  const soundscape = useSettings((s) => s.soundscape)
+
+  return (
+    <>
+      <Row title="Стиль визуализатора" hint="Меняет форму спектра в плеере и HUD.">
+        <Segmented
+          label="Стиль визуализатора"
+          options={[
+            { value: 'bars', label: 'Полосы' },
+            { value: 'wave', label: 'Волна' },
+            { value: 'radial', label: 'Кольцо' },
+            { value: 'minimal', label: 'Линия' }
+          ]}
+          value={visualizerStyle}
+          onChange={(v) => updateSettings({ visualizerStyle: v })}
+        />
+      </Row>
+      <Row title="Стиль стекла" hint="Плотность блюра и контрастность панелей.">
+        <Segmented
+          label="Стиль стекла"
+          options={[
+            { value: 'soft', label: 'Мягкое' },
+            { value: 'crystal', label: 'Стекло' },
+            { value: 'solid', label: 'Плотное' }
+          ]}
+          value={glassStyle}
+          onChange={(v) => updateSettings({ glassStyle: v })}
+        />
+      </Row>
+      <Row title="Тема полноэкранного режима" hint="Оформление «Экрана» (Ambient).">
+        <Segmented
+          label="Тема Ambient"
+          options={[
+            { value: 'stage', label: 'Сцена' },
+            { value: 'vinyl', label: 'Винил' },
+            { value: 'cassette', label: 'Кассета' },
+            { value: 'clock', label: 'Часы' }
+          ]}
+          value={ambientTheme}
+          onChange={(v) => updateSettings({ ambientTheme: v })}
+        />
+      </Row>
+      <Row title="Звуки интерфейса" hint="Мягкие стеклянные отклики и звук холодного запуска.">
+        <Switch
+          label="Звуки интерфейса"
+          checked={uiSounds}
+          onChange={(v) => updateSettings({ uiSounds: v })}
+        />
+      </Row>
+      {uiSounds && (
+        <Row title="Громкость UI-звуков">
+          <RangeField
+            label="Громкость UI-звуков"
+            value={Math.round(uiSoundsVolume * 100)}
+            min={5}
+            max={100}
+            step={5}
+            format={(v) => `${v}%`}
+            onChange={(v) => updateSettings({ uiSoundsVolume: v / 100 })}
+          />
+        </Row>
+      )}
+      <Row title="Тихий автозапуск" hint="Не играть звук запуска, если приложение открылось само.">
+        <Switch
+          label="Тихий автозапуск"
+          checked={quietAutostart}
+          onChange={(v) => updateSettings({ quietAutostart: v })}
+        />
+      </Row>
+      <Row
+        title="Фоновый саундскейп"
+        hint="«Пад» — твой 60-сек эмбиент MP3 по кругу, остальные режимы — синтез."
+      >
+        <Segmented
+          label="Саундскейп"
+          options={[
+            { value: 'off', label: 'Выкл' },
+            { value: 'pad', label: 'Пад' },
+            { value: 'rain', label: 'Дождь' },
+            { value: 'vinyl', label: 'Винил' },
+            { value: 'cassette', label: 'Лента' }
+          ]}
+          value={soundscape}
+          onChange={(v) => updateSettings({ soundscape: v })}
+        />
+      </Row>
+    </>
+  )
+}
+
+function AdvancedRoadmapSection(): JSX.Element {
+  const waveMood = useSettings((s) => s.waveMood)
+  const waveDiversity = useSettings((s) => s.waveDiversity)
+  const waveLanguage = useSettings((s) => s.waveLanguage)
+  const cacheLimitMb = useSettings((s) => s.cacheLimitMb)
+  const [scrobbleOn, setScrobbleOn] = useState(false)
+  const [lbToken, setLbToken] = useState('')
+
+  useEffect(() => {
+    if (!isTauri) return
+    void rustCache
+      .getLimitMb()
+      .then((mb) => updateSettings({ cacheLimitMb: mb }))
+      .catch(() => {})
+    void rustScrobble
+      .getConfig()
+      .then((cfg) => {
+        setScrobbleOn(cfg.enabled)
+        setLbToken(cfg.listenbrainzToken)
+      })
+      .catch(() => {})
+  }, [])
+
+  const saveScrobble = (enabled: boolean, token: string): void => {
+    setScrobbleOn(enabled)
+    setLbToken(token)
+    if (isTauri) {
+      void rustScrobble.setConfig({ enabled, listenbrainzToken: token }).catch(() => {})
+    }
+  }
+
+  const exportBackup = async (): Promise<void> => {
+    if (!isTauri) return
+    const payload = await rustBackup.exportAll(getSettings())
+    await window.api.copy(JSON.stringify(payload, null, 2))
+    showToast('Резервная копия скопирована в буфер (JSON)')
+  }
+
+  const importBackup = async (): Promise<void> => {
+    if (!isTauri) return
+    try {
+      const raw = await navigator.clipboard.readText()
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const restored = await rustBackup.importAll(parsed)
+      if (restored && typeof restored === 'object') {
+        updateSettings(restored)
+      }
+      showToast('Резервная копия импортирована')
+    } catch {
+      showToast('В буфере нет корректного JSON-бэкапа')
+    }
+  }
+
+  return (
+    <Section title="Волна, кэш и данные" index={7}>
+      <Row title="Настроение «Моей волны»">
+        <Segmented
+          label="Настроение волны"
+          options={[
+            { value: 'all', label: 'Любое' },
+            { value: 'active', label: 'Бодрое' },
+            { value: 'calm', label: 'Спокойное' },
+            { value: 'fun', label: 'Весёлое' },
+            { value: 'sad', label: 'Грустное' }
+          ]}
+          value={waveMood}
+          onChange={(v) => updateSettings({ waveMood: v })}
+        />
+      </Row>
+      <Row title="Характер подбора">
+        <Segmented
+          label="Характер волны"
+          options={[
+            { value: 'default', label: 'Баланс' },
+            { value: 'favorite', label: 'Любимое' },
+            { value: 'discover', label: 'Новое' },
+            { value: 'popular', label: 'Хиты' }
+          ]}
+          value={waveDiversity}
+          onChange={(v) => updateSettings({ waveDiversity: v })}
+        />
+      </Row>
+      <Row title="Язык треков">
+        <Segmented
+          label="Язык волны"
+          options={[
+            { value: 'any', label: 'Любой' },
+            { value: 'russian', label: 'Русский' },
+            { value: 'not-russian', label: 'Иностранный' }
+          ]}
+          value={waveLanguage}
+          onChange={(v) => updateSettings({ waveLanguage: v })}
+        />
+      </Row>
+      {isTauri && (
+        <>
+          <Row title="Лимит автокэша" hint="Старые треки удаляются автоматически.">
+            <Segmented
+              label="Лимит кэша"
+              options={[
+                { value: 500, label: '500 МБ' },
+                { value: 1024, label: '1 ГБ' },
+                { value: 2048, label: '2 ГБ' },
+                { value: 5120, label: '5 ГБ' }
+              ]}
+              value={cacheLimitMb}
+              onChange={(mb) => {
+                updateSettings({ cacheLimitMb: mb })
+                void rustCache.setLimitMb(mb).catch(() => {})
+              }}
+            />
+          </Row>
+          <Row title="Скробблинг (ListenBrainz)" hint="Очередь повторов сохраняется локально при потере сети.">
+            <Switch
+              label="Скробблинг"
+              checked={scrobbleOn}
+              onChange={(v) => saveScrobble(v, lbToken)}
+            />
+          </Row>
+          {scrobbleOn && (
+            <Row title="Токен ListenBrainz">
+              <input
+                type="password"
+                className="text-input"
+                placeholder="User token"
+                value={lbToken}
+                onChange={(e) => saveScrobble(scrobbleOn, e.target.value)}
+              />
+            </Row>
+          )}
+          <Row title="Резервная копия" hint="Настройки, DSP, хоткей и история (без OAuth-токена).">
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="chip" onClick={() => void exportBackup()}>
+                Экспорт JSON
+              </button>
+              <button type="button" className="chip" onClick={() => void importBackup()}>
+                Импорт
+              </button>
+            </div>
+          </Row>
+        </>
+      )}
+    </Section>
   )
 }

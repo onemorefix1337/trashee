@@ -50,6 +50,7 @@ pub struct PairingResult {
     pub code: String,
     pub expires_at: u64,
     pub addresses: Vec<String>,
+    pub qr_payload: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -266,10 +267,15 @@ impl SyncManager {
             code: code.clone(),
             expires_at,
         });
+        let qr_payload = addresses
+            .first()
+            .map(|addr| format!("trashee-sync://{addr}?code={code}&id={}", st.store.server_id))
+            .unwrap_or_default();
         Some(PairingResult {
             code,
             expires_at,
             addresses,
+            qr_payload,
         })
     }
 
@@ -344,6 +350,18 @@ impl SyncManager {
         });
         let frame = sse_frame("pull", &payload.to_string());
         conn.tx.send(frame).is_ok()
+    }
+
+    pub fn publish_room(&self, room_state: Value) -> usize {
+        let st = self.inner.state.lock().unwrap();
+        let frame = sse_frame("room", &room_state.to_string());
+        let mut sent = 0usize;
+        for conn in st.streams.values() {
+            if conn.tx.send(frame.clone()).is_ok() {
+                sent += 1;
+            }
+        }
+        sent
     }
 }
 

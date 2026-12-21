@@ -1,5 +1,6 @@
 import { useEffect, useRef, type JSX } from 'react'
 import { getAnalyser, usePlayer } from '../store/player'
+import { useSettings } from '../store/settings'
 import { isTauri, rustAudio } from '../lib/tauri-bridge'
 
 const BARS = 72
@@ -8,10 +9,11 @@ const LAST_BIN = 300
 const RELEASE = 0.9
 const SETTLED = 0.004
 
-/** Log-spaced spectrum bars along the bottom edge, tinted with the accent color of the cover. */
+/** Log-spaced visualizer along the bottom edge, tinted with the accent color of the cover. */
 export default function Visualizer(): JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const playing = usePlayer((s) => s.playing)
+  const style = useSettings((s) => s.visualizerStyle)
 
   useEffect(() => {
     const element = canvas.current
@@ -90,31 +92,75 @@ export default function Visualizer(): JSX.Element {
 
       if (frame++ % 30 === 0) readColor()
       context.clearRect(0, 0, width, height)
-      const fillKey = `${height}:${rgb}`
+      const fillKey = `${height}:${rgb}:${style}`
       if (!cachedFill || cachedFillKey !== fillKey) {
         const fill = context.createLinearGradient(0, height, 0, 0)
-        fill.addColorStop(0, `rgba(${rgb}, 0.4)`)
+        fill.addColorStop(0, `rgba(${rgb}, 0.42)`)
         fill.addColorStop(1, `rgba(${rgb}, 0)`)
         cachedFill = fill
         cachedFillKey = fillKey
       }
       context.fillStyle = cachedFill
 
-      const step = width / BARS
-      const barWidth = Math.max(2, step * 0.62)
-      const radius = barWidth / 2
-      context.beginPath()
-      for (let i = 0; i < BARS; i++) {
-        const barHeight = Math.max(3, levels[i] * height * 0.95)
-        context.roundRect(
-          i * step + (step - barWidth) / 2,
-          height - barHeight,
-          barWidth,
-          barHeight,
-          radius
-        )
+      if (style === 'wave') {
+        context.beginPath()
+        context.moveTo(0, height)
+        for (let i = 0; i < BARS; i++) {
+          const x = (i / (BARS - 1)) * width
+          const y = height - Math.max(2, levels[i] * height * 0.88)
+          if (i === 0) {
+            context.lineTo(x, y)
+          } else {
+            const px = ((i - 1) / (BARS - 1)) * width
+            const py = height - Math.max(2, levels[i - 1] * height * 0.88)
+            context.quadraticCurveTo(px, py, (px + x) * 0.5, (py + y) * 0.5)
+          }
+        }
+        context.lineTo(width, height)
+        context.closePath()
+        context.fill()
+        context.strokeStyle = `rgba(${rgb}, 0.58)`
+        context.lineWidth = 2
+        context.stroke()
+      } else if (style === 'radial') {
+        const cx = width * 0.5
+        const cy = height
+        const baseR = Math.max(24, Math.min(height * 0.42, 72))
+        context.strokeStyle = `rgba(${rgb}, 0.46)`
+        context.lineWidth = 3
+        context.lineCap = 'round'
+        context.beginPath()
+        for (let i = 0; i < BARS; i++) {
+          const ang = Math.PI + (i / (BARS - 1)) * Math.PI
+          const len = 4 + levels[i] * height * 0.52
+          context.moveTo(cx + Math.cos(ang) * baseR, cy + Math.sin(ang) * baseR)
+          context.lineTo(cx + Math.cos(ang) * (baseR + len), cy + Math.sin(ang) * (baseR + len))
+        }
+        context.stroke()
+      } else if (style === 'minimal') {
+        const segW = width / BARS
+        for (let i = 0; i < BARS; i++) {
+          const alpha = 0.08 + levels[i] * 0.72
+          context.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`
+          context.fillRect(i * segW + 1, height - 3 - levels[i] * 14, Math.max(2, segW - 2), 3)
+        }
+      } else {
+        const step = width / BARS
+        const barWidth = Math.max(2, step * 0.62)
+        const radius = barWidth / 2
+        context.beginPath()
+        for (let i = 0; i < BARS; i++) {
+          const barHeight = Math.max(3, levels[i] * height * 0.95)
+          context.roundRect(
+            i * step + (step - barWidth) / 2,
+            height - barHeight,
+            barWidth,
+            barHeight,
+            radius
+          )
+        }
+        context.fill()
       }
-      context.fill()
 
       // Keep animating while playing, and until the bars have fallen back down.
       if (playing || peak > SETTLED) raf = requestAnimationFrame(draw)
@@ -152,7 +198,7 @@ export default function Visualizer(): JSX.Element {
       unsubSpectrum?.()
       if (isTauri) void rustAudio.setVisualizerActive(false)
     }
-  }, [playing])
+  }, [playing, style])
 
   return <canvas ref={canvas} className="visualizer" aria-hidden="true" />
 }

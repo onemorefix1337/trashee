@@ -1,7 +1,8 @@
-import { useRef, useState, type JSX, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type JSX, type MouseEvent } from 'react'
 import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react'
 import type { Track } from '../../../shared/types'
 import { artistNames, coverUrl, formatTime } from '../lib/cover'
+import { isTauri, rustStats, type ResumeState } from '../lib/tauri-bridge'
 import { openCollection, openSimilar } from '../store/nav'
 import { openPlaylistPicker } from '../store/picker'
 import {
@@ -14,6 +15,7 @@ import {
   next,
   previous,
   removeFromQueue,
+  restoreResume,
   returnToWave,
   seek,
   setVolume,
@@ -123,8 +125,26 @@ export default function PlayerPage(): JSX.Element {
   const wave = usePlayer((s) => s.wave !== null)
   const isBypassed = usePlayer((s) => s.isBypassed)
   const error = usePlayer((s) => s.error)
+  const [savedResume, setSavedResume] = useState<ResumeState | null>(null)
+
+  useEffect(() => {
+    if (!isTauri || track) return
+    let cancelled = false
+    void rustStats
+      .loadResume()
+      .then((res) => {
+        if (!cancelled && res && res.queue.length > 0 && res.index >= 0) {
+          setSavedResume(res)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [track])
 
   if (!track) {
+    const resumeTrack = savedResume ? savedResume.queue[savedResume.index] : null
     return (
       <div className="empty-player">
         <div className={`wave-hero${loading ? ' loading' : ''}`}>
@@ -153,6 +173,24 @@ export default function PlayerPage(): JSX.Element {
         >
           Бесконечное радио по твоим вкусам. Или найди трек через поиск.
         </motion.p>
+        {resumeTrack && (
+          <motion.button
+            type="button"
+            className="resume-pill-btn"
+            onClick={() => void restoreResume()}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.38 }}
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
+          >
+            <PlayIcon size={14} />
+            <span>
+              Продолжить: {resumeTrack.title}
+              {resumeTrack.artists.length > 0 ? ` — ${artistNames(resumeTrack)}` : ''}
+            </span>
+          </motion.button>
+        )}
         <AnimatePresence>
           {error && (
             <motion.p
@@ -417,6 +455,7 @@ export default function PlayerPage(): JSX.Element {
                 collapseOnExit
                 onPlay={(i) => jumpTo(index + 1 + i)}
                 onMoveUp={(i) => moveInQueue(index + 1 + i, index + i)}
+                onReorder={(from, to) => moveInQueue(index + 1 + from, index + 1 + to)}
                 onRemove={(i) => removeFromQueue(index + 1 + i)}
               />
             )}

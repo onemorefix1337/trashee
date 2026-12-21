@@ -1,5 +1,5 @@
 import type { PresenceInfo } from './discord'
-import type { MiniAnchor, MiniCommand, MiniConfig, MiniLook, MiniTrack } from './mini'
+import type { MiniAnchor, MiniCommand, MiniConfig, MiniLook, MiniTrack, NotchGeometry } from './mini'
 import type { DeviceRef, DeviceStatus, Handoff, NowPlaying, SyncCommand, SyncStatus } from './sync'
 import type {
   Account,
@@ -149,4 +149,6 @@ export interface MiniApi {
   onLook: (callback: (look: MiniLook) => void) => () => void
   onShow: (callback: () => void) => () => void
   onHide: (callback: () => void) => () => void
+  onNotchGeom?: (callback: (geom: NotchGeometry) => void) => () => void
+  onNotchHover?: (callback: (hovered: boolean) => void) => () => void
 }

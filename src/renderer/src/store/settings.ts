@@ -11,8 +11,39 @@ function load(): Settings {
   }
 }
 
+const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
 let settings = load()
 const listeners = new Set<() => void>()
+
+function applyExternalSettings(raw: unknown): void {
+  const next = sanitizeSettings(raw)
+  if (JSON.stringify(next) === JSON.stringify(settings)) return
+  settings = next
+  listeners.forEach((listener) => listener())
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === KEY && ev.newValue) {
+      try {
+        applyExternalSettings(JSON.parse(ev.newValue))
+      } catch {
+        /* ignore corrupt storage payload */
+      }
+    }
+  })
+
+  if (isTauri) {
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<Settings>('settings:changed', (ev) => {
+          applyExternalSettings(ev.payload)
+        })
+      )
+      .catch(() => {})
+  }
+}
 
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener)
@@ -32,6 +63,10 @@ export function getSettings(): Settings {
   return settings
 }
 
+export function reloadSettings(): void {
+  applyExternalSettings(load())
+}
+
 export function updateSettings(patch: Partial<Settings>): void {
   settings = sanitizeSettings({ ...settings, ...patch })
   listeners.forEach((listener) => listener())
@@ -39,5 +74,10 @@ export function updateSettings(patch: Partial<Settings>): void {
     localStorage.setItem(KEY, JSON.stringify(settings))
   } catch {
     /* settings just will not survive a restart */
+  }
+  if (isTauri) {
+    void import('@tauri-apps/api/event')
+      .then(({ emit }) => emit('settings:changed', settings))
+      .catch(() => {})
   }
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Track } from '../../../shared/types'
 import { parseYandexLink } from '../../../shared/yandex-link'
+import { isTauri, rustChart } from '../lib/tauri-bridge'
 import { openYandexLink } from '../store/links'
 import { currentTrack, playTracks, usePlayer } from '../store/player'
 import { showToast } from '../store/toast'
@@ -21,10 +22,25 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
   const [text, setText] = useState('')
   // The last finished search; tracks === null means it failed.
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [chart, setChart] = useState<Track[]>([])
   const input = useRef<HTMLInputElement>(null)
   const playingId = usePlayer((s) => currentTrack(s)?.id)
   const query = text.trim()
   const link = useMemo(() => parseYandexLink(query), [query])
+
+  useEffect(() => {
+    if (!isTauri) return
+    let stale = false
+    void rustChart
+      .fetch()
+      .then((items) => {
+        if (!stale && Array.isArray(items)) setChart(items)
+      })
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [])
 
   useEffect(() => {
     input.current?.focus()
@@ -107,7 +123,24 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
       </motion.label>
 
       <AnimatePresence mode="wait" initial={false}>
-        {!query && (
+        {!query && chart.length > 0 && (
+          <motion.div
+            key="chart"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+          >
+            <h3 className="section-title" style={{ marginBottom: 12 }}>
+              Чарт Яндекс Музыки
+            </h3>
+            <TrackList
+              tracks={chart}
+              onPlay={(i) => playTracks(chart, i)}
+              activeIndex={chart.findIndex((t) => t.id === playingId)}
+            />
+          </motion.div>
+        )}
+        {!query && chart.length === 0 && (
           <motion.div
             key="idle"
             className="search-idle"

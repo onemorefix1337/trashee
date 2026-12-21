@@ -537,10 +537,25 @@ impl YandexMusicClient {
                 let Some(url) = info.get("downloadUrl").and_then(|v| v.as_str()) else {
                     return Ok(None);
                 };
-                let res = self.http.get(url).send().await.ok();
+                let res = self
+                    .http
+                    .get(url)
+                    .timeout(std::time::Duration::from_secs(6))
+                    .send()
+                    .await
+                    .ok();
                 if let Some(r) = res {
                     if r.status().is_success() {
-                        return Ok(r.text().await.ok());
+                        if let Ok(text) = r.text().await {
+                            let cleaned = text.trim_start_matches('\u{feff}').to_string();
+                            let lower = cleaned.trim_start().to_lowercase();
+                            if !cleaned.trim().is_empty()
+                                && !lower.starts_with("<!doctype")
+                                && !lower.starts_with("<html")
+                            {
+                                return Ok(Some(cleaned));
+                            }
+                        }
                     }
                 }
                 Ok(None)
@@ -1043,6 +1058,42 @@ impl YandexMusicClient {
     }
 
     pub async fn wave_start(&self, seed: Option<&str>) -> Result<WaveBatch, ApiError> {
+        self.wave_start_tuned(seed, None, None, None).await
+    }
+
+    pub async fn wave_start_tuned(
+        &self,
+        seed: Option<&str>,
+        mood_energy: Option<&str>,
+        diversity: Option<&str>,
+        language: Option<&str>,
+    ) -> Result<WaveBatch, ApiError> {
+        // Apply optional rotor station preferences; ignore errors silently so wave always starts.
+        if mood_energy.is_some() || diversity.is_some() || language.is_some() {
+            let mut prefs = serde_json::Map::new();
+            if let Some(m) = mood_energy.filter(|v| !v.is_empty()) {
+                prefs.insert("moodEnergy".to_string(), serde_json::json!(m));
+            }
+            if let Some(d) = diversity.filter(|v| !v.is_empty()) {
+                prefs.insert("diversity".to_string(), serde_json::json!(d));
+            }
+            if let Some(l) = language.filter(|v| !v.is_empty()) {
+                prefs.insert("language".to_string(), serde_json::json!(l));
+            }
+            if !prefs.is_empty() {
+                let settings_body = serde_json::Value::Object(prefs);
+                let _ = self
+                    .request(
+                        reqwest::Method::POST,
+                        "/rotor/station/user:onyourwave/settings2",
+                        &[],
+                        None,
+                        Some(&settings_body),
+                        None,
+                    )
+                    .await;
+            }
+        }
         let s = seed.unwrap_or(WAVE_SEED);
         let body = serde_json::json!({ "seeds": [s], "includeTracksInResponse": true });
         let result = self
@@ -1068,6 +1119,39 @@ impl YandexMusicClient {
                 .to_string(),
             tracks: wave_tracks(&result),
         })
+    }
+
+    pub async fn fetch_public_chart(http: &Client) -> Result<Vec<Track>, ApiError> {
+        let res = http
+            .get(format!("{BASE}/landing3/chart"))
+            .header("X-Yandex-Music-Client", ANDROID_CLIENT)
+            .send()
+            .await
+            .map_err(|e| ApiError {
+                message: format!("Ошибка сети: {e}"),
+                status: None,
+            })?;
+        let status = res.status().as_u16();
+        if !res.status().is_success() {
+            return Err(ApiError {
+                message: format!("HTTP {status}"),
+                status: Some(status),
+            });
+        }
+        let raw: Value = res.json().await.map_err(|e| ApiError {
+            message: format!("Ошибка разбора: {e}"),
+            status: None,
+        })?;
+        let items = raw
+            .pointer("/result/chart/tracks")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        Ok(items
+            .into_iter()
+            .filter_map(|item| item.get("track").cloned())
+            .map(|t| normalize_track(&t))
+            .collect())
     }
 
     pub async fn wave_next(

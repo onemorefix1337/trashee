@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { SLEEP_FADE_MS } from '../../../shared/sleep'
+import { playUiSound } from '../lib/ui-sounds'
 import { cancelFade, fadeOutAndPause, stopAfterCurrentTrack } from './player'
 import { showToast } from './toast'
 
@@ -61,6 +62,7 @@ export function startSleepTimer(minutes: number): void {
       return
     }
     stopTicking()
+    playUiSound('sleepEnd')
     set(OFF)
     showToast(STOPPED)
   }, TICK_MS)
@@ -72,6 +74,7 @@ export function sleepAfterTrack(): void {
   set({ mode: 'track' })
   stopAfterCurrentTrack(() => {
     set(OFF)
+    playUiSound('sleepEnd')
     showToast(STOPPED)
   })
 }

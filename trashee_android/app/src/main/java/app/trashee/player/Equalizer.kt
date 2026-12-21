@@ -1,5 +1,3 @@
-@file:OptIn(UnstableApi::class)
-
 package app.trashee.player
 
 import androidx.media3.common.C
@@ -30,6 +28,13 @@ val EQ_PRESETS = listOf(
     EqPreset("rock", "Рок", gains(4, 3, 2, -1, -2, -1, 2, 3, 4, 4)),
     EqPreset("electronic", "Электроника", gains(5, 4, 1, 0, -2, 2, 1, 1, 4, 5)),
     EqPreset("acoustic", "Акустика", gains(3, 3, 2, 1, 1, 1, 2, 2, 3, 2)),
+)
+
+val DSP_EXTRA_PRESETS = listOf(
+    EqPreset("pure_sub", "Pure Sub", gains(7, 6, 3, 0, -1, 0, 1, 1, 2, 1)),
+    EqPreset("tube_warmth", "Tube Warmth", gains(3, 3, 2, 1, 0, 0, -1, -1, 0, -1)),
+    EqPreset("late_night", "Late Night", gains(3, 2, 1, 0, 0, 0, -1, -2, -2, -3)),
+    EqPreset("wide_stage", "Wide Stage", gains(2, 1, 0, -1, -1, 1, 2, 3, 4, 4)),
 )
 
 /** What a list of gains must look like to be used: ten numbers, each inside the limit. Anything else is a flat curve. */
@@ -133,7 +138,17 @@ class EqualizerFilter(private val sampleRate: Int, private val channels: Int) {
                     y1[channel][band] = out
                     value = out
                 }
-                samples[index + channel] = value.coerceIn(Short.MIN_VALUE.toDouble(), Short.MAX_VALUE.toDouble()).toInt().toShort()
+                val norm = value / Short.MAX_VALUE.toDouble()
+                val limited = if (kotlin.math.abs(norm) > 0.85) {
+                    val sign = if (norm >= 0.0) 1.0 else -1.0
+                    sign * (0.85 + 0.15 * kotlin.math.tanh((kotlin.math.abs(norm) - 0.85) / 0.15))
+                } else {
+                    norm
+                }
+                samples[index + channel] = (limited * Short.MAX_VALUE.toDouble())
+                    .coerceIn(Short.MIN_VALUE.toDouble(), Short.MAX_VALUE.toDouble())
+                    .toInt()
+                    .toShort()
             }
             index += channels
         }

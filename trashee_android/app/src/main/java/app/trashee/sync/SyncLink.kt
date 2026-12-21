@@ -28,10 +28,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-private const val FIRST_RETRY_MS = 1_000L
-private const val LAST_RETRY_MS = 30_000L
+private const val FIRST_RETRY_MS = 400L
+private const val LAST_RETRY_MS = 8_000L
 /** The computer sends a ping every 20 seconds; silence for three times that means the connection is dead. */
 private const val SILENCE_MS = 60L
+private const val CONNECT_TIMEOUT_MS = 2_500L
 
 sealed interface LinkState {
     data object Off : LinkState
@@ -75,7 +76,10 @@ class SyncLink(
 
     @Volatile private var pairing: Pairing? = null
     private var job: Job? = null
-    private val streamHttp = http.newBuilder().readTimeout(SILENCE_MS, TimeUnit.SECONDS).build()
+    private val streamHttp = http.newBuilder()
+        .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(SILENCE_MS, TimeUnit.SECONDS)
+        .build()
 
     fun connect(target: Pairing) {
         disconnect()
@@ -126,7 +130,7 @@ class SyncLink(
             _host.value = null
             _peers.value = emptyList()
             // The router may have given the computer another address while the phone was away.
-            if (failures >= 2) {
+            if (failures >= 1) {
                 relocate(current.serverId)?.takeIf { it != current.address }?.let { address ->
                     current = current.copy(address = address)
                     pairing = current

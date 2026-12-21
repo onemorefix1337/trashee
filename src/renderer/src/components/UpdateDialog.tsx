@@ -1,5 +1,8 @@
 import { useEffect, type JSX } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { AnimatePresence, motion } from 'motion/react'
+import { isTauri } from '../lib/tauri-bridge'
+import { saveResumeNow } from '../store/player'
 import { formatBytes, useUpdate } from '../store/update'
 import Logo from './Logo'
 
@@ -52,7 +55,23 @@ export default function UpdateDialog({ currentVersion }: { currentVersion: strin
     ) : null
     actions = [
       info.canInstall
-        ? { label: 'Обновить', run: () => void api().install(), kind: 'primary' }
+        ? {
+            label: 'Обновить',
+            run: () => {
+              if (isTauri) {
+                saveResumeNow()
+                const st = getComputedStyle(document.documentElement)
+                const ch = (k: string, d: number): number =>
+                  Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
+                void invoke('update_start_seamless', {
+                  version: info.version,
+                  accent: [ch('--ar', 255), ch('--ag', 132), ch('--ab', 112)]
+                }).catch(() => {})
+              }
+              void api().install()
+            },
+            kind: 'primary'
+          }
         : { label: 'Открыть страницу релиза', run: () => void api().openPage(), kind: 'primary' },
       { label: 'Напомнить позже', run: () => void api().later(), kind: 'secondary' },
       { label: 'Пропустить эту версию', run: () => void api().skip(), kind: 'text' }

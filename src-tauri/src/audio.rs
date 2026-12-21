@@ -1,8 +1,9 @@
 use crate::decrypt::decrypt_encraw;
+use crate::dsp::{DspProcessor, DspSettings};
 use crate::fallback::FallbackManager;
 use crate::storage::{
-    cache_dir, codec_to_ext, evict_stream_cache, find_cached_track, find_fallback_cached,
-    STREAM_CACHE_LIMIT,
+    app_data_dir, cache_dir, codec_to_ext, evict_stream_cache, find_cached_track,
+    find_fallback_cached, STREAM_CACHE_LIMIT,
 };
 use crate::types::{AudioPlayerState, Quality};
 use crate::yandex::YandexMusicClient;
@@ -128,21 +129,58 @@ struct SpectrumBuffer {
     sample_rate: u32,
 }
 
+struct SharedDsp {
+    settings: DspSettings,
+    generation: u64,
+}
+
+fn dsp_settings_path() -> PathBuf {
+    app_data_dir().join("dsp.json")
+}
+
+fn cache_limit_path() -> PathBuf {
+    app_data_dir().join("cache-limit")
+}
+
+fn load_dsp_settings() -> DspSettings {
+    fs::read_to_string(dsp_settings_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<DspSettings>(&s).ok())
+        .map(DspSettings::clamped)
+        .unwrap_or_default()
+}
+
+fn load_cache_limit_bytes() -> u64 {
+    fs::read_to_string(cache_limit_path())
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|mb| mb.clamp(128, 16_384) * 1024 * 1024)
+        .unwrap_or(STREAM_CACHE_LIMIT)
+}
+
 struct EqSpectrumSource<S> {
     inner: S,
     channels: usize,
     sample_rate: u32,
     ch_idx: usize,
     eq_shared: Arc<RwLock<SharedEq>>,
-    local_gen: u64,
+    dsp_shared: Arc<RwLock<SharedDsp>>,
+    dsp: DspProcessor,
+    dsp_cfg: DspSettings,
+    local_eq_gen: u64,
+    local_dsp_gen: u64,
     coeffs: [BiquadCoeffs; 10],
     states: Vec<[BiquadState; 10]>,
     vis_active: Arc<AtomicBool>,
     spectrum: Arc<Mutex<SpectrumBuffer>>,
+    frame_buf: [f32; 2],
+    pending_r: Option<f32>,
     mono_acc: f32,
     chunk: [f32; 256],
     chunk_len: usize,
     eq_countdown: u16,
+    frames_emitted: u64,
+    total_frames: Option<u64>,
 }
 
 impl<S> EqSpectrumSource<S>
@@ -152,11 +190,15 @@ where
     fn new(
         inner: S,
         eq_shared: Arc<RwLock<SharedEq>>,
+        dsp_shared: Arc<RwLock<SharedDsp>>,
         vis_active: Arc<AtomicBool>,
         spectrum: Arc<Mutex<SpectrumBuffer>>,
     ) -> Self {
         let channels = inner.channels().max(1) as usize;
         let sample_rate = inner.sample_rate().max(8000);
+        let total_frames = inner
+            .total_duration()
+            .map(|d| (d.as_secs_f64() * sample_rate as f64).round() as u64);
         if let Ok(mut spec) = spectrum.lock() {
             spec.sample_rate = sample_rate;
         }
@@ -166,24 +208,32 @@ where
             sample_rate,
             ch_idx: 0,
             eq_shared,
-            local_gen: u64::MAX,
+            dsp_shared,
+            dsp: DspProcessor::new(sample_rate),
+            dsp_cfg: DspSettings::default(),
+            local_eq_gen: u64::MAX,
+            local_dsp_gen: u64::MAX,
             coeffs: [BiquadCoeffs::bypass(); 10],
             states: vec![[BiquadState::default(); 10]; channels],
             vis_active,
             spectrum,
+            frame_buf: [0.0; 2],
+            pending_r: None,
             mono_acc: 0.0,
             chunk: [0.0; 256],
             chunk_len: 0,
             eq_countdown: 0,
+            frames_emitted: 0,
+            total_frames,
         };
-        s.refresh_coeffs();
+        s.refresh_params();
         s
     }
 
-    fn refresh_coeffs(&mut self) {
+    fn refresh_params(&mut self) {
         if let Ok(shared) = self.eq_shared.try_read() {
-            if shared.generation != self.local_gen {
-                self.local_gen = shared.generation;
+            if shared.generation != self.local_eq_gen {
+                self.local_eq_gen = shared.generation;
                 for i in 0..10 {
                     self.coeffs[i] = BiquadCoeffs::compute(
                         i,
@@ -194,6 +244,62 @@ where
                 }
             }
         }
+        if let Ok(shared) = self.dsp_shared.try_read() {
+            if shared.generation != self.local_dsp_gen {
+                self.local_dsp_gen = shared.generation;
+                self.dsp_cfg = shared.settings.clone();
+            }
+        }
+    }
+
+    #[inline]
+    fn crossfade_gain(&self) -> f32 {
+        let cf = self.dsp_cfg.crossfade_sec;
+        if cf <= 0.05 {
+            return 1.0;
+        }
+        let fade_frames = (cf * 0.5 * self.sample_rate as f32).max(1.0);
+        let fade_in = (self.frames_emitted as f32 / fade_frames).clamp(0.0, 1.0);
+        let fade_out = match self.total_frames {
+            Some(total) if total > (fade_frames as u64 * 2) => {
+                let rem = total.saturating_sub(self.frames_emitted) as f32;
+                (rem / fade_frames).clamp(0.0, 1.0)
+            }
+            _ => 1.0,
+        };
+        fade_in.min(fade_out)
+    }
+
+    #[inline]
+    fn push_vis(&mut self, mono: f32) {
+        if self.vis_active.load(Ordering::Relaxed) {
+            self.chunk[self.chunk_len] = mono;
+            self.chunk_len += 1;
+            if self.chunk_len >= self.chunk.len() {
+                if let Ok(mut spec) = self.spectrum.try_lock() {
+                    let mut p = spec.pos;
+                    for &s in &self.chunk[..self.chunk_len] {
+                        spec.ring[p] = s;
+                        p = (p + 1) % FFT_SIZE;
+                    }
+                    spec.pos = p;
+                }
+                self.chunk_len = 0;
+            }
+        } else {
+            self.chunk_len = 0;
+        }
+    }
+
+    #[inline]
+    fn apply_eq(&mut self, ch: usize, mut sample: f32) -> f32 {
+        let ch_states = &mut self.states[ch];
+        for i in 0..10 {
+            if (self.coeffs[i].b0 - 1.0).abs() > 1e-6 || self.coeffs[i].b1 != 0.0 {
+                sample = ch_states[i].process(sample, &self.coeffs[i]);
+            }
+        }
+        sample
     }
 }
 
@@ -204,47 +310,44 @@ where
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        let sample = self.inner.next()?;
-        if self.ch_idx == 0 {
-            if self.eq_countdown == 0 {
-                self.refresh_coeffs();
-                self.eq_countdown = 128;
-            } else {
-                self.eq_countdown -= 1;
-            }
+        if let Some(r_out) = self.pending_r.take() {
+            return Some(r_out);
         }
 
-        let mut out = sample;
-        let ch_states = &mut self.states[self.ch_idx];
-        for i in 0..10 {
-            if (self.coeffs[i].b0 - 1.0).abs() > 1e-6 || self.coeffs[i].b1 != 0.0 {
-                out = ch_states[i].process(out, &self.coeffs[i]);
-            }
-        }
-        out = out.clamp(-1.0, 1.0);
-
-        if self.vis_active.load(Ordering::Relaxed) {
-            self.mono_acc += out;
-            if self.ch_idx + 1 >= self.channels {
-                let mono = self.mono_acc / self.channels as f32;
-                self.mono_acc = 0.0;
-                self.chunk[self.chunk_len] = mono;
-                self.chunk_len += 1;
-                if self.chunk_len >= self.chunk.len() {
-                    if let Ok(mut spec) = self.spectrum.try_lock() {
-                        let mut p = spec.pos;
-                        for &s in &self.chunk[..self.chunk_len] {
-                            spec.ring[p] = s;
-                            p = (p + 1) % FFT_SIZE;
-                        }
-                        spec.pos = p;
-                    }
-                    self.chunk_len = 0;
-                }
-            }
+        if self.eq_countdown == 0 {
+            self.refresh_params();
+            self.eq_countdown = 128;
         } else {
+            self.eq_countdown -= 1;
+        }
+
+        if self.channels == 2 {
+            let l_raw = self.inner.next()?;
+            let r_raw = self.inner.next().unwrap_or(l_raw);
+            let l_eq = self.apply_eq(0, l_raw);
+            let r_eq = self.apply_eq(1, r_raw);
+            let (mut l_out, mut r_out) = self.dsp.process_stereo(l_eq, r_eq, &self.dsp_cfg);
+            let cf = self.crossfade_gain();
+            l_out = (l_out * cf).clamp(-1.0, 1.0);
+            r_out = (r_out * cf).clamp(-1.0, 1.0);
+            self.frames_emitted = self.frames_emitted.saturating_add(1);
+            self.push_vis(0.5 * (l_out + r_out));
+            self.pending_r = Some(r_out);
+            self.frame_buf = [l_out, r_out];
+            return Some(l_out);
+        }
+
+        let sample = self.inner.next()?;
+        let eq = self.apply_eq(self.ch_idx, sample);
+        let (proc_out, _) = self.dsp.process_stereo(eq, eq, &self.dsp_cfg);
+        let out = (proc_out * self.crossfade_gain()).clamp(-1.0, 1.0);
+
+        self.mono_acc += out;
+        if self.ch_idx + 1 >= self.channels {
+            let mono = self.mono_acc / self.channels as f32;
             self.mono_acc = 0.0;
-            self.chunk_len = 0;
+            self.frames_emitted = self.frames_emitted.saturating_add(1);
+            self.push_vis(mono);
         }
 
         self.ch_idx = (self.ch_idx + 1) % self.channels;
@@ -272,6 +375,9 @@ where
         for ch in &mut self.states {
             *ch = [BiquadState::default(); 10];
         }
+        self.dsp.reset();
+        self.pending_r = None;
+        self.frames_emitted = (pos.as_secs_f64() * self.sample_rate as f64).round() as u64;
         self.inner.try_seek(pos)
     }
 }
@@ -286,8 +392,10 @@ enum AudioCmd {
     Pause,
     Resume,
     Stop,
+    CancelForNext,
     Seek(f64),
     SetVolume(f32),
+    SetFadeGain(f32),
     SetSpeed(f32),
 }
 
@@ -295,10 +403,12 @@ pub struct NativeAudioEngine {
     cmd_tx: mpsc::Sender<AudioCmd>,
     state: Arc<RwLock<AudioPlayerState>>,
     eq_shared: Arc<RwLock<SharedEq>>,
+    dsp_shared: Arc<RwLock<SharedDsp>>,
     vis_active: Arc<AtomicBool>,
     vis_targets: Arc<RwLock<Vec<String>>>,
     quality: Arc<RwLock<Quality>>,
     load_gen: Arc<AtomicU64>,
+    fade_gen: Arc<AtomicU64>,
     ended_callback: Arc<RwLock<Option<Box<dyn Fn() + Send + Sync>>>>,
 }
 
@@ -320,6 +430,10 @@ impl NativeAudioEngine {
             gains: [0.0; 10],
             generation: 0,
         }));
+        let dsp_shared = Arc::new(RwLock::new(SharedDsp {
+            settings: load_dsp_settings(),
+            generation: 0,
+        }));
         let vis_active = Arc::new(AtomicBool::new(false));
         let vis_targets = Arc::new(RwLock::new(Vec::<String>::new()));
         let spectrum = Arc::new(Mutex::new(SpectrumBuffer {
@@ -329,6 +443,7 @@ impl NativeAudioEngine {
         }));
         let quality = Arc::new(RwLock::new(Quality::Hq));
         let load_gen = Arc::new(AtomicU64::new(0));
+        let fade_gen = Arc::new(AtomicU64::new(0));
         let ended_callback: Arc<RwLock<Option<Box<dyn Fn() + Send + Sync>>>> =
             Arc::new(RwLock::new(None));
 
@@ -337,6 +452,7 @@ impl NativeAudioEngine {
         // Dedicated native audio thread (owns non-Send OutputStream + Sink)
         let t_state = Arc::clone(&state);
         let t_eq = Arc::clone(&eq_shared);
+        let t_dsp = Arc::clone(&dsp_shared);
         let t_vis = Arc::clone(&vis_active);
         let t_vis_targets = Arc::clone(&vis_targets);
         let t_spec = Arc::clone(&spectrum);
@@ -347,6 +463,7 @@ impl NativeAudioEngine {
             let mut stream_pair: Option<(OutputStream, OutputStreamHandle)> = None;
             let mut sink: Option<Sink> = None;
             let mut has_active_track = false;
+            let mut fade_gain: f32 = 1.0;
             let mut last_tick = std::time::Instant::now();
             let mut last_vis = std::time::Instant::now();
             let mut planner = FftPlanner::<f32>::new();
@@ -416,10 +533,11 @@ impl NativeAudioEngine {
                                         let wrapped = EqSpectrumSource::new(
                                             dec.convert_samples::<f32>(),
                                             Arc::clone(&t_eq),
+                                            Arc::clone(&t_dsp),
                                             Arc::clone(&t_vis),
                                             Arc::clone(&t_spec),
                                         );
-                                        if let Some(s) = ensure_sink(&mut stream_pair, &mut sink, vol, spd) {
+                                        if let Some(s) = ensure_sink(&mut stream_pair, &mut sink, vol * fade_gain, spd) {
                                             s.append(wrapped);
                                             s.play();
                                             has_active_track = true;
@@ -478,6 +596,14 @@ impl NativeAudioEngine {
                             st.position = 0.0;
                             let _ = t_app.emit("player:state", st.clone());
                         }
+                        AudioCmd::CancelForNext => {
+                            // Silence the previous track immediately without clearing loading state
+                            // for the incoming track.
+                            if let Some(s) = sink.take() {
+                                s.stop();
+                            }
+                            has_active_track = false;
+                        }
                         AudioCmd::Seek(sec) => {
                             if let Some(ref s) = sink {
                                 let target = Duration::from_secs_f64(sec.max(0.0));
@@ -491,11 +617,18 @@ impl NativeAudioEngine {
                         AudioCmd::SetVolume(vol) => {
                             let clamped = vol.clamp(0.0, 1.0);
                             if let Some(ref s) = sink {
-                                s.set_volume(clamped);
+                                s.set_volume(clamped * fade_gain);
                             }
                             let mut st = t_state.write().unwrap();
                             st.volume = clamped;
                             let _ = t_app.emit("player:state", st.clone());
+                        }
+                        AudioCmd::SetFadeGain(gain) => {
+                            fade_gain = gain.clamp(0.0, 1.0);
+                            let vol = t_state.read().unwrap().volume;
+                            if let Some(ref s) = sink {
+                                s.set_volume(vol * fade_gain);
+                            }
                         }
                         AudioCmd::SetSpeed(spd) => {
                             let clamped = spd.clamp(0.25, 3.0);
@@ -587,10 +720,12 @@ impl NativeAudioEngine {
             cmd_tx,
             state,
             eq_shared,
+            dsp_shared,
             vis_active,
             vis_targets,
             quality,
             load_gen,
+            fade_gen,
             ended_callback,
         }
     }
@@ -639,6 +774,37 @@ impl NativeAudioEngine {
         }
     }
 
+    pub fn get_dsp(&self) -> DspSettings {
+        self.dsp_shared
+            .read()
+            .map(|g| g.settings.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn set_dsp(&self, settings: DspSettings) -> DspSettings {
+        let clean = settings.clamped();
+        if let Ok(mut g) = self.dsp_shared.write() {
+            g.settings = clean.clone();
+            g.generation += 1;
+        }
+        if let Ok(json) = serde_json::to_string_pretty(&clean) {
+            let _ = fs::write(dsp_settings_path(), json);
+        }
+        clean
+    }
+
+    pub fn get_cache_limit_mb(&self) -> u64 {
+        load_cache_limit_bytes() / (1024 * 1024)
+    }
+
+    pub fn set_cache_limit_mb(&self, mb: u64) -> u64 {
+        let clamped = mb.clamp(128, 16_384);
+        let _ = fs::write(cache_limit_path(), clamped.to_string());
+        let bytes = clamped * 1024 * 1024;
+        std::thread::spawn(move || evict_stream_cache(bytes));
+        clamped
+    }
+
     pub fn pause(&self) {
         let _ = self.cmd_tx.send(AudioCmd::Pause);
     }
@@ -660,6 +826,59 @@ impl NativeAudioEngine {
         let _ = self.cmd_tx.send(AudioCmd::SetVolume(vol));
     }
 
+    pub fn set_fade_gain(&self, gain: f32) {
+        self.fade_gen.fetch_add(1, Ordering::SeqCst);
+        let _ = self.cmd_tx.send(AudioCmd::SetFadeGain(gain.clamp(0.0, 1.0)));
+    }
+
+    pub fn fade_out_blocking(&self, duration_ms: u64) {
+        let (playing, vol) = {
+            let st = self.state.read().unwrap();
+            (st.playing, st.volume)
+        };
+        if !playing || vol <= 0.001 || duration_ms == 0 {
+            return;
+        }
+        let _gen = self.fade_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let steps: u32 = 32;
+        let step_dur = Duration::from_millis((duration_ms / steps as u64).max(10));
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let gain = 0.5 * (1.0 + (PI * t).cos());
+            let _ = self.cmd_tx.send(AudioCmd::SetFadeGain(gain));
+            std::thread::sleep(step_dur);
+        }
+        let _ = self.cmd_tx.send(AudioCmd::Pause);
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    pub fn start_fade_in(&self, duration_ms: u64) {
+        let gen = self.fade_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let fade_gen = Arc::clone(&self.fade_gen);
+        let tx = self.cmd_tx.clone();
+        let _ = tx.send(AudioCmd::SetFadeGain(0.0));
+        if duration_ms == 0 {
+            let _ = tx.send(AudioCmd::SetFadeGain(1.0));
+            return;
+        }
+        std::thread::spawn(move || {
+            let steps: u32 = 40;
+            let step_dur = Duration::from_millis((duration_ms / steps as u64).max(12));
+            for i in 1..=steps {
+                if fade_gen.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+                let t = i as f32 / steps as f32;
+                let gain = 0.5 * (1.0 - (PI * t).cos());
+                let _ = tx.send(AudioCmd::SetFadeGain(gain));
+                std::thread::sleep(step_dur);
+            }
+            if fade_gen.load(Ordering::SeqCst) == gen {
+                let _ = tx.send(AudioCmd::SetFadeGain(1.0));
+            }
+        });
+    }
+
     pub fn set_speed(&self, spd: f32) {
         let _ = self.cmd_tx.send(AudioCmd::SetSpeed(spd));
     }
@@ -677,6 +896,8 @@ impl NativeAudioEngine {
         available: bool,
     ) -> Result<(), String> {
         let gen = self.load_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        // Stop the currently playing track immediately so audio matches the new title/cover.
+        let _ = self.cmd_tx.send(AudioCmd::CancelForNext);
         let q = self.get_quality();
         {
             let mut st = self.state.write().unwrap();
@@ -690,7 +911,8 @@ impl NativeAudioEngine {
             let _ = app.emit("player:state", st.clone());
         }
 
-        let explicit_wanted = fallback.is_uncensored(&track_id)
+        let explicit_wanted = !available
+            || fallback.is_uncensored(&track_id)
             || (fallback.get_always_prefer() && fallback.is_likely_censored(&artist, &title));
 
         let resolved: Result<(PathBuf, bool), String> = if !explicit_wanted {
@@ -703,6 +925,7 @@ impl NativeAudioEngine {
                         // Try RKN/censorship fallback
                         if !artist.is_empty() && !title.is_empty() {
                             if let Ok(path) = Self::download_fallback_track(
+                                app,
                                 fallback,
                                 &track_id,
                                 &artist,
@@ -726,6 +949,7 @@ impl NativeAudioEngine {
             Ok((path, true))
         } else {
             match Self::download_fallback_track(
+                app,
                 fallback,
                 &track_id,
                 &artist,
@@ -745,6 +969,7 @@ impl NativeAudioEngine {
         if self.load_gen.load(Ordering::SeqCst) != gen {
             return Ok(());
         }
+        Self::emit_fallback_status(app, &track_id, "done");
 
         match resolved {
             Ok((path, bypassed)) => {
@@ -839,7 +1064,7 @@ impl NativeAudioEngine {
                     let tmp = dir.join(format!("{track_id}-{}.{ext}.part", quality.as_str()));
                     fs::write(&tmp, &bytes).map_err(|e| format!("Ошибка записи кэша: {e}"))?;
                     fs::rename(&tmp, &target).map_err(|e| format!("Ошибка сохранения кэша: {e}"))?;
-                    tokio::task::spawn_blocking(|| evict_stream_cache(STREAM_CACHE_LIMIT));
+                    tokio::task::spawn_blocking(|| evict_stream_cache(load_cache_limit_bytes()));
                     return Ok(target);
                 }
             }
@@ -848,7 +1073,18 @@ impl NativeAudioEngine {
         Err(last_err)
     }
 
+    fn emit_fallback_status(app: &AppHandle, track_id: &str, phase: &str) {
+        let _ = app.emit(
+            "player:fallback-status",
+            serde_json::json!({
+                "trackId": track_id,
+                "phase": phase,
+            }),
+        );
+    }
+
     async fn download_fallback_track(
+        app: &AppHandle,
         fallback: &FallbackManager,
         track_id: &str,
         artist: &str,
@@ -859,10 +1095,18 @@ impl NativeAudioEngine {
         if let Some((path, _)) = find_fallback_cached(track_id) {
             return Ok(path);
         }
-        let stream = fallback
+        Self::emit_fallback_status(app, track_id, "searching");
+        let stream = match fallback
             .resolve_fallback(track_id, artist, title, duration_ms, force)
             .await
-            .ok_or_else(|| "Fallback не найден".to_string())?;
+        {
+            Some(s) => s,
+            None => {
+                Self::emit_fallback_status(app, track_id, "done");
+                return Err("Fallback не найден".to_string());
+            }
+        };
+        Self::emit_fallback_status(app, track_id, "downloading");
 
         let dir = cache_dir("fallback");
         let ext = codec_to_ext(&stream.codec);
@@ -870,11 +1114,12 @@ impl NativeAudioEngine {
         let tmp = dir.join(format!("{track_id}.tmp"));
 
         const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-        let direct = crate::yandex::build_yandex_http_client();
-        let proxied = crate::yandex::build_system_proxy_http_client();
         let mut last_res = None;
-        for client in [&direct, &proxied] {
-            let mut req = client.get(&stream.url).header("User-Agent", UA);
+        for client in [fallback.http(), fallback.proxy_http()] {
+            let mut req = client
+                .get(&stream.url)
+                .header("User-Agent", UA)
+                .timeout(Duration::from_secs(6));
             if stream.url.contains("hitmotop") {
                 req = req.header("Referer", "https://rus.hitmotop.com/");
             }
@@ -885,16 +1130,26 @@ impl NativeAudioEngine {
                 }
             }
         }
-        let res = last_res.ok_or_else(|| "Fallback fetch failed".to_string())?;
-        let bytes = res
-            .bytes()
-            .await
-            .map_err(|e| format!("Fallback body error: {e}"))?;
+        let Some(res) = last_res else {
+            fallback.invalidate(track_id);
+            Self::emit_fallback_status(app, track_id, "done");
+            return Err("Fallback fetch failed".to_string());
+        };
+        let bytes = match res.bytes().await {
+            Ok(b) => b,
+            Err(e) => {
+                Self::emit_fallback_status(app, track_id, "done");
+                return Err(format!("Fallback body error: {e}"));
+            }
+        };
         if bytes.len() < 10_000 {
+            fallback.invalidate(track_id);
+            Self::emit_fallback_status(app, track_id, "done");
             return Err(format!("Fallback file too small: {}", bytes.len()));
         }
         fs::write(&tmp, &bytes).map_err(|e| format!("Write error: {e}"))?;
         fs::rename(&tmp, &target).map_err(|e| format!("Rename error: {e}"))?;
+        Self::emit_fallback_status(app, track_id, "done");
         Ok(target)
     }
 }

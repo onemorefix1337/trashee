@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Track, WaveEvent } from '../../../shared/types'
+import type { Track, WaveBatch, WaveEvent } from '../../../shared/types'
 import { EQ_BANDS } from '../../../shared/settings'
 import { fadeLevel } from '../../../shared/sleep'
 import {
@@ -11,7 +11,8 @@ import {
   type ShuffleRun
 } from '../../../shared/shuffle'
 import { artistNames, publicCoverUrl } from '../lib/cover'
-import { isTauri, rustAudio } from '../lib/tauri-bridge'
+import { isTauri, rustAudio, rustScrobble, rustStats, rustWaveTuned } from '../lib/tauri-bridge'
+import { playUiSound } from '../lib/ui-sounds'
 import { getSettings } from './settings'
 import { showToast } from './toast'
 
@@ -646,10 +647,30 @@ export function playTracks(tracks: Track[], startIndex = 0): void {
   jump(start)
 }
 
+async function fetchWaveBatch(seed?: string): Promise<WaveBatch> {
+  const s = getSettings()
+  const hasTuning =
+    isTauri &&
+    (s.waveMood !== 'all' || s.waveDiversity !== 'default' || s.waveLanguage !== 'any')
+  if (hasTuning) {
+    try {
+      return await rustWaveTuned.start({
+        seed,
+        moodEnergy: s.waveMood !== 'all' ? s.waveMood : undefined,
+        diversity: s.waveDiversity !== 'default' ? s.waveDiversity : undefined,
+        language: s.waveLanguage !== 'any' ? s.waveLanguage : undefined
+      })
+    } catch {
+      /* fall through to standard wave start */
+    }
+  }
+  return window.api.waveStart(seed)
+}
+
 export async function startWave(seed?: string): Promise<void> {
   set({ loading: true, error: null })
   try {
-    const batch = await window.api.waveStart(seed)
+    const batch = await fetchWaveBatch(seed)
     const tracks = batch.tracks.filter((track) => track.available)
     if (tracks.length === 0) throw new Error('empty wave')
     consecutiveErrors = 0
@@ -674,7 +695,7 @@ export async function startWaveAfterCurrent(seed?: string): Promise<void> {
   }
   set({ loading: true, error: null })
   try {
-    const batch = await window.api.waveStart(seed)
+    const batch = await fetchWaveBatch(seed)
     const tracks = batch.tracks.filter((track) => track.available && track.id !== current.id)
     if (tracks.length === 0) throw new Error('empty wave')
     consecutiveErrors = 0
@@ -733,6 +754,7 @@ export async function dislikeCurrent(): Promise<void> {
     return
   }
   waveFeedback('dislike', track, played)
+  playUiSound('dislike')
   showToast('Больше не покажем такое', {
     label: 'Отменить',
     run: () => void window.api.setDislike(track.id, false).catch(() => undefined)
@@ -808,6 +830,110 @@ export async function loadLikedIds(): Promise<void> {
   }
 }
 
+export function saveResumeNow(): void {
+  if (!isTauri || state.queue.length === 0 || state.index < 0) return
+  lastResumeSave = Date.now()
+  void rustStats
+    .saveResume({
+      queue: state.queue.slice(0, 120),
+      index: state.index,
+      position: state.position,
+      savedAtMs: lastResumeSave
+    })
+    .catch(() => {})
+}
+
+export async function restoreResume(overridePosition?: number, fadeInMs?: number): Promise<boolean> {
+  if (!isTauri) return false
+  const resetFadeGain = async (): Promise<void> => {
+    if (!fadeInMs || fadeInMs <= 0) return
+    try {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('audio_fade_in', { ms: 0 })
+    } catch {
+      /* ignore */
+    }
+  }
+  try {
+    const saved = await rustStats.loadResume()
+    if (!saved || saved.queue.length === 0 || saved.index < 0) {
+      await resetFadeGain()
+      return false
+    }
+    const targetPos = overridePosition !== undefined && overridePosition > 0 ? overridePosition : saved.position
+    set({ queue: saved.queue, index: saved.index, position: targetPos, wave: null })
+    if (fadeInMs && fadeInMs > 0) {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await rustAudio.playIndex(saved.index)
+      if (targetPos > 2) {
+        window.setTimeout(() => {
+          void rustAudio.seek(targetPos)
+          void invoke('audio_fade_in', { ms: fadeInMs }).catch(() => {})
+        }, 350)
+      } else {
+        void invoke('audio_fade_in', { ms: fadeInMs }).catch(() => {})
+      }
+      return true
+    }
+    await rustAudio.playIndex(saved.index)
+    if (targetPos > 2) {
+      window.setTimeout(() => {
+        void rustAudio.seek(targetPos)
+      }, 350)
+    }
+    playUiSound('confirm')
+    return true
+  } catch {
+    await resetFadeGain()
+    return false
+  }
+}
+
+let statsLastTrack: { track: Track; startedAt: number; playedSec: number; scrobbled: boolean } | null = null
+let lastResumeSave = 0
+
+function trackStatsTick(cur: Track | undefined, playing: boolean, position: number, duration: number): void {
+  if (!isTauri) return
+  if (statsLastTrack && statsLastTrack.track.id !== cur?.id) {
+    const prev = statsLastTrack
+    const skipped = prev.playedSec < Math.min(25, (prev.track.durationMs / 1000) * 0.35)
+    void rustStats
+      .record(prev.track, prev.playedSec, skipped, new Date(prev.startedAt).getHours())
+      .catch(() => {})
+    statsLastTrack = null
+  }
+  if (!cur) return
+  if (!statsLastTrack) {
+    statsLastTrack = { track: cur, startedAt: Date.now(), playedSec: 0, scrobbled: false }
+  }
+  if (playing) {
+    statsLastTrack.playedSec = Math.max(statsLastTrack.playedSec, position)
+    const threshold = Math.min(240, Math.max(30, (duration || cur.durationMs / 1000) * 0.5))
+    if (!statsLastTrack.scrobbled && statsLastTrack.playedSec >= threshold) {
+      statsLastTrack.scrobbled = true
+      void rustScrobble
+        .submit(
+          cur.artists.map((a) => a.name).join(', '),
+          cur.title,
+          cur.albums[0]?.title
+        )
+        .catch(() => {})
+    }
+  }
+  const now = Date.now()
+  if (playing && state.queue.length > 0 && state.index >= 0 && now - lastResumeSave > 15_000) {
+    lastResumeSave = now
+    void rustStats
+      .saveResume({
+        queue: state.queue.slice(0, 120),
+        index: state.index,
+        position,
+        savedAtMs: now
+      })
+      .catch(() => {})
+  }
+}
+
 export async function toggleLike(track: Track): Promise<void> {
   const liked = !state.likedIds.has(track.id)
   const apply = (value: boolean): void => {
@@ -817,6 +943,7 @@ export async function toggleLike(track: Track): Promise<void> {
     set({ likedIds: ids })
   }
   apply(liked)
+  if (liked) playUiSound('like')
   try {
     await window.api.setLike(track.id, liked)
   } catch {
@@ -898,6 +1025,7 @@ if (isTauri) {
   })
   rustAudio.onPosition((pos) => {
     set({ position: pos })
+    trackStatsTick(currentTrack(state), state.playing, pos, state.duration)
     maybePrefetch()
   })
   rustAudio.onIndex((idx) => {

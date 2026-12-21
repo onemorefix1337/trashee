@@ -24,17 +24,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.trashee.player.DSP_EXTRA_PRESETS
 import app.trashee.player.EQ_BANDS
 import app.trashee.player.EQ_LIMIT_DB
 import app.trashee.player.EQ_PRESETS
-import app.trashee.player.matchingPreset
 import kotlin.math.roundToInt
 
 private val BAND_HEIGHT = 150.dp
@@ -102,11 +107,11 @@ fun EqualizerCard() {
     val app = LocalApp.current
     val gains by app.repo.eqGains.collectAsState()
     val accent = LocalAccent.current
-    val preset = matchingPreset(gains)
+    val preset = (EQ_PRESETS + DSP_EXTRA_PRESETS).firstOrNull { it.gains == gains }
 
     Card("Эквалайзер") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            EQ_PRESETS.forEach { candidate ->
+            (EQ_PRESETS + DSP_EXTRA_PRESETS).forEach { candidate ->
                 val selected = candidate.id == preset?.id
                 Text(
                     candidate.label,
@@ -121,6 +126,7 @@ fun EqualizerCard() {
                 )
             }
         }
+        EqCurvePreview(gains = gains, accent = accent)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             EQ_BANDS.forEachIndexed { band, hz ->
                 EqBand(hz, gains[band], accent, onChange = { value ->
@@ -129,5 +135,61 @@ fun EqualizerCard() {
             }
         }
         Text("Двойное нажатие на полосу возвращает её в ноль.", color = Palette.Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun EqCurvePreview(gains: List<Float>, accent: Color) {
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        val midY = size.height / 2f
+        drawLine(
+            color = Color.White.copy(alpha = 0.14f),
+            start = Offset(0f, midY),
+            end = Offset(size.width, midY),
+            strokeWidth = 1.dp.toPx(),
+        )
+        if (gains.size < 2) return@Canvas
+        val pts = gains.mapIndexed { idx, db ->
+            val x = size.width * idx / (gains.size - 1).toFloat()
+            val y = midY - (db / EQ_LIMIT_DB) * (midY * 0.85f)
+            Offset(x, y)
+        }
+        val line = Path().apply {
+            moveTo(pts.first().x, pts.first().y)
+            for (i in 0 until pts.size - 1) {
+                val p0 = pts[i]
+                val p1 = pts[i + 1]
+                val cx = (p0.x + p1.x) / 2f
+                cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+            }
+        }
+        val fill = Path().apply {
+            addPath(line)
+            lineTo(pts.last().x, midY)
+            lineTo(pts.first().x, midY)
+            close()
+        }
+        drawPath(
+            path = fill,
+            brush = Brush.verticalGradient(
+                colors = listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.02f)),
+            ),
+        )
+        drawPath(
+            path = line,
+            color = accent,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        pts.forEach { p ->
+            drawCircle(color = accent, radius = 3.5.dp.toPx(), center = p)
+            drawCircle(color = Color.White, radius = 1.6.dp.toPx(), center = p)
+        }
     }
 }

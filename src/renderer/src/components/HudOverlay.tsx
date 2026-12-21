@@ -3,7 +3,9 @@ import { listen } from '@tauri-apps/api/event'
 import { MotionConfig, motion } from 'motion/react'
 import type { Account } from '../../../shared/types'
 import { isTauri, rustAudio, rustHud } from '../lib/tauri-bridge'
+import { playUiSound } from '../lib/ui-sounds'
 import { loadLikedIds, refreshPlayerFromRust } from '../store/player'
+import { reloadSettings, useSettings } from '../store/settings'
 import SpatialHud from './SpatialHud'
 import ToastHost from './ToastHost'
 
@@ -18,6 +20,11 @@ export default function HudOverlay(): JSX.Element {
   const [hotkey, setHotkey] = useState('Alt+Space')
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const rafRef = useRef<number | null>(null)
+  const glassStyle = useSettings((s) => s.glassStyle)
+
+  useEffect(() => {
+    document.documentElement.dataset.glass = glassStyle
+  }, [glassStyle])
 
   const clearTimers = (): void => {
     if (hideTimerRef.current) {
@@ -32,6 +39,7 @@ export default function HudOverlay(): JSX.Element {
 
   const triggerOpen = useCallback(() => {
     clearTimers()
+    playUiSound('hudOpen')
     // Ensure one compositor frame settles in the closed pose so opening animates cleanly on GPU.
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = requestAnimationFrame(() => {
@@ -43,6 +51,7 @@ export default function HudOverlay(): JSX.Element {
 
   const requestClose = useCallback(() => {
     clearTimers()
+    playUiSound('hudClose')
     setOpen(false)
     hideTimerRef.current = setTimeout(() => {
       hideTimerRef.current = null
@@ -82,6 +91,7 @@ export default function HudOverlay(): JSX.Element {
     let unsubClose: (() => void) | null = null
 
     const handleOpen = (): void => {
+      reloadSettings()
       triggerOpen()
       refreshPlayerFromRust()
       void loadLikedIds()

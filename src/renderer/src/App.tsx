@@ -21,6 +21,7 @@ import {
   next,
   previous,
   resetPlayer,
+  restoreResume,
   seekBy,
   setEqualizer,
   setSpeed,
@@ -30,7 +31,9 @@ import {
 import { connectMini, useMiniLine, useMiniLook, useMiniVisible } from './store/mini'
 import { connectOffline } from './store/offline'
 import { useSettings } from './store/settings'
+import { showToast } from './store/toast'
 import { isTauri, rustHud, rustWindow } from './lib/tauri-bridge'
+import { playUiSound, setSoundscape } from './lib/ui-sounds'
 import { HUD_REQUESTED_VIEW_KEY, useUiMode } from './store/uiMode'
 import { closeToTrayOn } from '../../shared/settings'
 import { connectSync, describeNowPlaying, setSyncEnabled, useSync } from './store/sync'
@@ -39,6 +42,7 @@ import { connectUpdates, useAppInfo } from './store/update'
 import Ambient from './components/Ambient'
 import BackButton from './components/BackButton'
 import BootSplash from './components/BootSplash'
+import FallbackStatusPill from './components/FallbackStatusPill'
 import { MonitorScreenIcon } from './components/Icons'
 import MiniBar from './components/MiniBar'
 import PlayerPage from './components/PlayerPage'
@@ -49,6 +53,7 @@ import Visualizer from './components/Visualizer'
 import WindowControls from './components/WindowControls'
 
 const CollectionPage = lazy(() => import('./components/CollectionPage'))
+const CommandPalette = lazy(() => import('./components/CommandPalette'))
 const LibraryPage = lazy(() => import('./components/LibraryPage'))
 const Login = lazy(() => import('./components/Login'))
 const Offline = lazy(() => import('./components/Offline'))
@@ -56,6 +61,7 @@ const SearchPage = lazy(() => import('./components/SearchPage'))
 const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const SimilarPage = lazy(() => import('./components/SimilarPage'))
 const SpatialHud = lazy(() => import('./components/SpatialHud'))
+const StatsPage = lazy(() => import('./components/StatsPage'))
 const PlaylistPicker = lazy(() => import('./components/PlaylistPicker'))
 const ParticleDissolve = lazy(() => import('./components/ParticleDissolve'))
 const ShareDialog = lazy(() => import('./components/ShareDialog'))
@@ -253,6 +259,8 @@ function Page({
       return <SearchPage focusSignal={route.focus} />
     case 'library':
       return <LibraryPage />
+    case 'stats':
+      return <StatsPage />
     case 'settings':
       return <SettingsPage account={account} onLogout={onLogout} />
     case 'collection':
@@ -306,9 +314,11 @@ export default function App(): JSX.Element {
   const [limited, setLimited] = useState(false)
   const route = useRoute()
   const track = usePlayer(currentTrack)
+  const playing = usePlayer((s) => s.playing)
   const uiMode = useUiMode()
   const [windowAction, setWindowAction] = useState<'idle' | WindowTransitionMode>('idle')
   const [maximized, setMaximized] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [bootPhase, setBootPhase] = useState<'splash' | 'expanding' | 'done'>(() =>
     uiMode === 'hud' ||
     (window as Window & { __TRASHEE_SKIP_SPLASH__?: boolean }).__TRASHEE_SKIP_SPLASH__ === true
@@ -338,6 +348,88 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     if (!isTauri) return
+    let cancelled = false
+    let offBloom: (() => void) | null = null
+    let offDissolve: (() => void) | null = null
+    let offEnsureVisible: (() => void) | null = null
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        Promise.all([
+          listen<void>('window:ensure-visible', () => {
+            if (cancelled) return
+            frameControls.stop()
+            frameControls.set({ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' })
+          }),
+          listen<void>('update:prepare-dissolve', () => {
+            if (cancelled) return
+            frameControls.stop()
+            void frameControls.start({
+              opacity: 0,
+              scale: 0.9,
+              y: -18,
+              filter: 'blur(10px)',
+              transition: { duration: 0.42, ease: [0.4, 0, 0.2, 1] }
+            })
+          }),
+          listen<string>('update:bloom-in', (ev) => {
+            if (cancelled) return
+            const raw = ev.payload ?? ''
+            frameControls.stop()
+            frameControls.set({ opacity: 0, scale: 0.88, y: -16, filter: 'blur(10px)' })
+            void frameControls.start({
+              opacity: 1,
+              scale: 1,
+              y: 0,
+              filter: 'blur(0px)',
+              transition: { duration: 0.58, ease: [0.16, 1, 0.3, 1] }
+            })
+            if (raw) {
+              showToast(`trashee обновлён до версии ${raw}`)
+            }
+          })
+        ])
+      )
+      .then(([unsubEnsure, unsubDissolve, unsubBloom]) => {
+        if (cancelled) {
+          unsubEnsure()
+          unsubDissolve()
+          unsubBloom()
+        } else {
+          offEnsureVisible = unsubEnsure
+          offDissolve = unsubDissolve
+          offBloom = unsubBloom
+        }
+      })
+      .catch(() => {})
+
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) =>
+        invoke<{
+          version: string
+          accent: [number, number, number]
+          resumePlayback: boolean
+          resumePosition: number
+        } | null>('update_consume_just_updated')
+      )
+      .then((marker) => {
+        if (!cancelled && marker?.resumePlayback) {
+          window.setTimeout(() => {
+            if (!cancelled) void restoreResume(marker.resumePosition, 1000)
+          }, 350)
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      cancelled = true
+      offEnsureVisible?.()
+      offDissolve?.()
+      offBloom?.()
+    }
+  }, [frameControls])
+
+  useEffect(() => {
+    if (!isTauri) return
     const syncMax = (): void => {
       void rustWindow
         .isMaximized()
@@ -349,10 +441,13 @@ export default function App(): JSX.Element {
     return () => window.removeEventListener('resize', syncMax)
   }, [])
 
+  const maximizingRef = useRef(false)
+
   useEffect(() => {
     const restore = (): void => {
-      if (windowActionRef.current !== 'minimizing') return
-      if (!minimizeDoneRef.current && performance.now() - actionStartRef.current < 200) return
+      const action = windowActionRef.current
+      if (action !== 'minimizing' && action !== 'closing') return
+      if (!minimizeDoneRef.current && performance.now() - actionStartRef.current < 450) return
       if (document.hidden) return
       minimizeDoneRef.current = false
       resetShellStyles(shellRef.current)
@@ -382,17 +477,70 @@ export default function App(): JSX.Element {
   }
 
   const handleToggleMaximize = (): void => {
+    if (windowActionRef.current !== 'idle' || maximizingRef.current) return
+    maximizingRef.current = true
     void rustWindow
       .toggleMaximize()
-      .then(setMaximized)
+      .then((nextMax) => setMaximized(nextMax))
       .catch(() => {})
+      .finally(() => {
+        window.setTimeout(() => {
+          maximizingRef.current = false
+        }, 120)
+      })
   }
   const collapsed = useSettings((s) => s.sidebarCollapsed)
   const visualizer = useSettings((s) => s.visualizer)
   const motionLevel = useSettings((s) => s.motion)
+  const glassStyle = useSettings((s) => s.glassStyle)
+  const soundscape = useSettings((s) => s.soundscape)
+  const uiSoundsVolume = useSettings((s) => s.uiSoundsVolume)
+  const quietAutostart = useSettings((s) => s.quietAutostart)
+
+  useEffect(() => {
+    document.documentElement.dataset.glass = glassStyle
+  }, [glassStyle])
+
+  useEffect(() => {
+    setSoundscape(soundscape, uiSoundsVolume, playing)
+  }, [soundscape, uiSoundsVolume, playing])
+
+  useEffect(() => {
+    return () => setSoundscape('off', 0)
+  }, [])
+
+  useEffect(() => {
+    const onCmdK = (ev: KeyboardEvent): void => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+        ev.preventDefault()
+        setPaletteOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onCmdK)
+    return () => window.removeEventListener('keydown', onCmdK)
+  }, [])
   const sessionReady = account !== undefined || offline
   const showBootSplash = uiMode !== 'hud' && bootPhase === 'splash'
   const isBooting = uiMode !== 'hud' && bootPhase !== 'done'
+
+  useEffect(() => {
+    if (!showBootSplash) return
+    if (!isTauri) {
+      if (!quietAutostart) playUiSound('startup')
+      return
+    }
+    if (!quietAutostart) {
+      playUiSound('startup')
+      return
+    }
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke<boolean>('is_autostart_launch'))
+      .then((auto) => {
+        if (!auto) playUiSound('startup')
+      })
+      .catch(() => playUiSound('startup'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (uiMode === 'hud' || bootPhase !== 'splash') return
@@ -588,6 +736,7 @@ export default function App(): JSX.Element {
           <BackButton />
           {isTauri && (
             <div className="titlebar-right">
+              <FallbackStatusPill />
               <button
                 type="button"
                 className="hud-launch-pill"
@@ -597,7 +746,19 @@ export default function App(): JSX.Element {
                   } catch {
                     /* ignore storage errors */
                   }
-                  void rustHud.openFromMain()
+                  const st = getComputedStyle(document.documentElement)
+                  const ch = (k: string, d: number): number =>
+                    Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
+                  const accent: [number, number, number] = [
+                    ch('--ar', 255),
+                    ch('--ag', 132),
+                    ch('--ab', 112)
+                  ]
+                  void import('@tauri-apps/api/core')
+                    .then(({ invoke }) =>
+                      invoke('transition_to_fullscreen', { accent, target: 'ambient' })
+                    )
+                    .catch(() => void rustHud.openFromMain())
                 }}
                 title="Огромный плеер на весь экран"
               >
@@ -607,7 +768,19 @@ export default function App(): JSX.Element {
               <button
                 type="button"
                 className="hud-launch-pill"
-                onClick={() => void rustHud.openFromMain()}
+                onClick={() => {
+                  const st = getComputedStyle(document.documentElement)
+                  const ch = (k: string, d: number): number =>
+                    Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
+                  const accent: [number, number, number] = [
+                    ch('--ar', 255),
+                    ch('--ag', 132),
+                    ch('--ab', 112)
+                  ]
+                  void import('@tauri-apps/api/core')
+                    .then(({ invoke }) => invoke('transition_to_fullscreen', { accent }))
+                    .catch(() => void rustHud.openFromMain())
+                }}
                 title="Перейти в Spatial HUD (Alt+Space)"
               >
                 <span className="hud-launch-dot" aria-hidden="true" />
@@ -702,6 +875,7 @@ export default function App(): JSX.Element {
               <PlaylistPicker />
               <ShareDialog />
               <UpdateDialog currentVersion={appInfo?.version ?? ''} />
+              <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
             </Suspense>
           </div>
           <AnimatePresence>{showBootSplash && <BootSplash />}</AnimatePresence>

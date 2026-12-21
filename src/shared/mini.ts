@@ -37,6 +37,14 @@ export interface MiniTrack {
   line: string
 }
 
+export type MiniShape = 'card' | 'notch'
+
+export interface NotchGeometry {
+  hasNotch: boolean
+  width: number
+  height: number
+}
+
 /** How the card looks, apart from where it is. */
 export interface MiniLook {
   /** Opacity of the card's background, MINI_LIMITS.opacity. */
@@ -46,13 +54,16 @@ export interface MiniLook {
   height: number
   /** The card is opened downwards to show a line of the lyrics. */
   lyrics: boolean
+  /** Standard floating card or ultra-compact top-center Dynamic Island / Notch capsule. */
+  shape?: MiniShape
 }
 
 export const DEFAULT_MINI_LOOK: MiniLook = {
   opacity: 1,
   width: MINI_SIZE.width,
   height: MINI_SIZE.height,
-  lyrics: false
+  lyrics: false,
+  shape: 'card'
 }
 
 export interface MiniConfig extends MiniLook {
@@ -92,11 +103,16 @@ export function mergeMiniLook(current: MiniLook, patch: unknown): MiniLook {
     return Math.round(clamp(value, min, max) * step) / step
   }
   const { width, height, opacity } = MINI_LIMITS
+  const shape: MiniShape =
+    input.shape === 'notch' || input.shape === 'card'
+      ? input.shape
+      : (current.shape ?? 'card')
   return {
     opacity: number('opacity', current.opacity, opacity.min, opacity.max, 2),
     width: number('width', current.width, width.min, width.max),
     height: number('height', current.height, height.min, height.max),
-    lyrics: typeof input.lyrics === 'boolean' ? input.lyrics : current.lyrics
+    lyrics: typeof input.lyrics === 'boolean' ? input.lyrics : current.lyrics,
+    shape
   }
 }
 

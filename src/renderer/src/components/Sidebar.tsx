@@ -171,6 +171,14 @@ export default function Sidebar({
         >
           <LibraryIcon size={22} />
         </NavItem>
+        <NavItem
+          label="Мой звук"
+          active={isPageRoute(route, 'stats')}
+          collapsed={collapsed}
+          onClick={() => navigate({ page: 'stats' })}
+        >
+          <WaveIcon size={22} />
+        </NavItem>
       </nav>
 
       <div className="pins">

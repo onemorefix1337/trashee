@@ -1,6 +1,7 @@
 mod audio;
 mod decrypt;
 mod discord;
+mod dsp;
 mod fallback;
 mod hud;
 mod lyrics;
@@ -8,30 +9,38 @@ mod media_controls;
 mod mini;
 mod offline;
 mod queue;
+mod scrobble;
+mod stats;
 mod storage;
 mod sync;
 mod tray;
 mod types;
 mod update;
+mod update_overlay;
 mod voice;
+mod whisper;
 mod yandex;
 
 use audio::NativeAudioEngine;
 use discord::DiscordManager;
+use dsp::DspSettings;
 use fallback::FallbackManager;
 use media_controls::OsMediaControls;
 use mini::{MiniConfig, MiniManager, MiniTrack};
 use offline::OfflineLibrary;
+use scrobble::{ScrobbleConfig, ScrobbleManager};
+use stats::{ResumeState, StatsManager, StatsSummary};
 use update::{UpdateManager, UpdateState};
 use voice::{
     VoiceConfig, VoiceConfigPatch, VoiceListenResult, VoiceManager, VoiceModelState, VoiceModels,
 };
+use whisper::{WhisperManager, WhisperStatus};
 use queue::{QueueSnapshot, ShufflePass, WaveState};
 use reqwest::Client;
 use souvlaki::MediaControlEvent;
 use std::collections::HashSet;
 use std::fs;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use storage::{
     clear_cache_place, clear_token, dir_size_and_count, downloads_dir, read_token, safe_file_name,
@@ -46,8 +55,8 @@ use types::{
     LyricsQuery, OfflineState, Pin, PlaylistInfo, PresenceInfo, Quality, Restore, Track, WaveBatch,
 };
 use yandex::{
-    build_yandex_http_client, extract_oauth_error, extract_oauth_token, oauth_authorize_url,
-    YandexMusicClient,
+    build_system_proxy_http_client, build_yandex_http_client, extract_oauth_error,
+    extract_oauth_token, oauth_authorize_url, YandexMusicClient,
 };
 
 const OAUTH_WINDOW_LABEL: &str = "oauth-login";
@@ -83,8 +92,17 @@ fn close_oauth_window(app: &AppHandle) {
     }
 }
 
+#[derive(Clone, Copy)]
+struct WindowRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
 pub struct AppState {
     http: Client,
+    ext_http: Client,
     api: RwLock<Option<YandexMusicClient>>,
     login_cancelled: AtomicBool,
     login_tx: std::sync::Mutex<Option<oneshot::Sender<Result<String, String>>>>,
@@ -98,11 +116,17 @@ pub struct AppState {
     mini: MiniManager,
     updater: UpdateManager,
     voice: VoiceManager,
+    whisper: WhisperManager,
     sync: SyncManager,
+    stats: StatsManager,
+    scrobble: ScrobbleManager,
     snapshot: RwLock<QueueSnapshot>,
     shuffle_pass: std::sync::Mutex<Option<ShufflePass>>,
     hud_hotkey: std::sync::Mutex<String>,
     vis_windows: std::sync::Mutex<std::collections::HashSet<String>>,
+    window_maximized: AtomicBool,
+    window_restore_rect: std::sync::Mutex<Option<WindowRect>>,
+    window_anim_gen: AtomicU64,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -596,7 +620,61 @@ async fn ym_lyrics(state: State<'_, AppState>, query: LyricsQuery) -> Result<Lyr
         }
     }
     let client = state.require_api().await?;
-    lyrics::resolve_lyrics(&client, &state.http, &query).await
+    lyrics::resolve_lyrics(&client, &state.ext_http, &query).await
+}
+
+#[tauri::command]
+fn whisper_status(state: State<'_, AppState>) -> WhisperStatus {
+    state.whisper.status()
+}
+
+#[tauri::command]
+async fn whisper_download_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tier: String,
+) -> Result<WhisperStatus, String> {
+    Ok(state.whisper.download_model(&app, &state.ext_http, &tier).await)
+}
+
+#[tauri::command]
+fn whisper_cancel_download(app: AppHandle, state: State<'_, AppState>, tier: String) {
+    state.whisper.cancel_download(&app, &tier);
+}
+
+#[tauri::command]
+fn whisper_remove_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tier: String,
+) -> WhisperStatus {
+    state.whisper.remove_model(&app, &tier)
+}
+
+#[tauri::command]
+async fn whisper_transcribe(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track_id: String,
+    tier: String,
+    language: String,
+    duration_sec: f64,
+    force: bool,
+) -> Result<Lyrics, String> {
+    state
+        .whisper
+        .transcribe_track(&app, &track_id, &tier, &language, duration_sec, force)
+        .await
+}
+
+#[tauri::command]
+fn whisper_cancel(app: AppHandle, state: State<'_, AppState>) {
+    state.whisper.cancel_transcription(&app);
+}
+
+#[tauri::command]
+fn whisper_clear_cache(track_id: Option<String>) {
+    whisper::clear_cached_lyrics(track_id.as_deref());
 }
 
 #[tauri::command]
@@ -870,6 +948,154 @@ fn player_set_volume(state: State<'_, AppState>, volume: f32) {
 #[tauri::command]
 fn player_set_speed(state: State<'_, AppState>, speed: f32) {
     state.audio.set_speed(speed);
+}
+
+#[tauri::command]
+fn player_get_dsp(state: State<'_, AppState>) -> DspSettings {
+    state.audio.get_dsp()
+}
+
+#[tauri::command]
+fn player_set_dsp(state: State<'_, AppState>, settings: DspSettings) -> DspSettings {
+    state.audio.set_dsp(settings)
+}
+
+#[tauri::command]
+fn cache_get_limit(state: State<'_, AppState>) -> u64 {
+    state.audio.get_cache_limit_mb()
+}
+
+#[tauri::command]
+fn cache_set_limit(state: State<'_, AppState>, mb: u64) -> u64 {
+    state.audio.set_cache_limit_mb(mb)
+}
+
+#[tauri::command]
+async fn ym_chart(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    YandexMusicClient::fetch_public_chart(&state.http)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_wave_start_tuned(
+    state: State<'_, AppState>,
+    seed: Option<String>,
+    mood_energy: Option<String>,
+    diversity: Option<String>,
+    language: Option<String>,
+) -> Result<WaveBatch, String> {
+    state
+        .require_api()
+        .await?
+        .wave_start_tuned(
+            seed.as_deref(),
+            mood_energy.as_deref(),
+            diversity.as_deref(),
+            language.as_deref(),
+        )
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+fn stats_record(
+    state: State<'_, AppState>,
+    track: Track,
+    played_sec: f64,
+    skipped: bool,
+    hour: u8,
+) {
+    state.stats.record(track, played_sec, skipped, hour);
+}
+
+#[tauri::command]
+fn stats_summary(state: State<'_, AppState>, days: Option<u32>) -> StatsSummary {
+    state.stats.summary(days)
+}
+
+#[tauri::command]
+fn stats_clear(state: State<'_, AppState>) {
+    state.stats.clear();
+}
+
+#[tauri::command]
+fn resume_save(state: State<'_, AppState>, resume: ResumeState) {
+    state.stats.save_resume(resume);
+}
+
+#[tauri::command]
+fn resume_load(state: State<'_, AppState>) -> Option<ResumeState> {
+    state.stats.load_resume()
+}
+
+#[tauri::command]
+fn scrobble_get_config(state: State<'_, AppState>) -> ScrobbleConfig {
+    state.scrobble.get_config()
+}
+
+#[tauri::command]
+fn scrobble_set_config(state: State<'_, AppState>, config: ScrobbleConfig) {
+    state.scrobble.set_config(config);
+}
+
+#[tauri::command]
+async fn scrobble_submit(
+    state: State<'_, AppState>,
+    artist: String,
+    track: String,
+    release: Option<String>,
+) -> Result<bool, String> {
+    Ok(state.scrobble.submit(artist, track, release).await)
+}
+
+#[tauri::command]
+fn backup_export(state: State<'_, AppState>, app_settings: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "version": 1,
+        "exportedAt": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+        "settings": app_settings,
+        "dsp": state.audio.get_dsp(),
+        "hudHotkey": state.hud_hotkey.lock().unwrap().clone(),
+        "cacheLimitMb": state.audio.get_cache_limit_mb(),
+        "history": state.stats.export_events(),
+    })
+}
+
+#[tauri::command]
+fn backup_import(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if let Some(dsp_val) = payload.get("dsp") {
+        if let Ok(dsp) = serde_json::from_value::<DspSettings>(dsp_val.clone()) {
+            state.audio.set_dsp(dsp);
+        }
+    }
+    if let Some(mb) = payload.get("cacheLimitMb").and_then(|v| v.as_u64()) {
+        state.audio.set_cache_limit_mb(mb);
+    }
+    if let Some(hk) = payload.get("hudHotkey").and_then(|v| v.as_str()) {
+        let _ = hud_set_hotkey(app, state.clone(), hk.to_string());
+    }
+    if let Some(hist) = payload.get("history") {
+        if let Ok(events) = serde_json::from_value(hist.clone()) {
+            state.stats.import_events(events);
+        }
+    }
+    Ok(payload
+        .get("settings")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({})))
+}
+
+#[tauri::command]
+fn sync_room_publish(state: State<'_, AppState>, room_state: serde_json::Value) -> usize {
+    state.sync.publish_room(room_state)
 }
 
 #[tauri::command]
@@ -1164,6 +1390,11 @@ fn mini_config(state: State<'_, AppState>) -> MiniConfig {
 }
 
 #[tauri::command]
+fn mini_notch_geom(state: State<'_, AppState>) -> mini::NotchGeometry {
+    state.mini.notch_geom()
+}
+
+#[tauri::command]
 fn mini_last_track(state: State<'_, AppState>) -> Option<MiniTrack> {
     state.mini.last_track()
 }
@@ -1437,25 +1668,112 @@ fn window_minimize(app: AppHandle) {
     }
 }
 
-#[tauri::command]
-fn window_toggle_maximize(app: AppHandle) -> bool {
-    if let Some(win) = app.get_webview_window(tray::MAIN_WINDOW_LABEL) {
-        if win.is_maximized().unwrap_or(false) {
-            let _ = win.unmaximize();
-            return false;
-        } else {
-            let _ = win.maximize();
-            return true;
+fn animate_window_rect(
+    app: AppHandle,
+    win: tauri::WebviewWindow,
+    from: WindowRect,
+    to: WindowRect,
+    gen: u64,
+    duration_ms: u64,
+) {
+    std::thread::spawn(move || {
+        let steps = 28u32;
+        let step_dur = std::time::Duration::from_millis(duration_ms / steps as u64);
+        let started = std::time::Instant::now();
+        let total = duration_ms as f64;
+        loop {
+            let still_current = app
+                .try_state::<AppState>()
+                .map(|s| s.window_anim_gen.load(Ordering::SeqCst) == gen)
+                .unwrap_or(false);
+            if !still_current {
+                return;
+            }
+            let raw_t = (started.elapsed().as_secs_f64() * 1000.0 / total).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - raw_t).powi(3);
+            let x = (from.x + (to.x - from.x) * eased).round() as i32;
+            let y = (from.y + (to.y - from.y) * eased).round() as i32;
+            let w = (from.w + (to.w - from.w) * eased).round().max(1.0) as u32;
+            let h = (from.h + (to.h - from.h) * eased).round().max(1.0) as u32;
+            let w_clone = win.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = w_clone.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                    x,
+                    y,
+                }));
+                let _ = w_clone.set_size(tauri::Size::Physical(tauri::PhysicalSize {
+                    width: w,
+                    height: h,
+                }));
+            });
+            if raw_t >= 1.0 {
+                break;
+            }
+            std::thread::sleep(step_dur);
         }
-    }
-    false
+    });
 }
 
 #[tauri::command]
-fn window_is_maximized(app: AppHandle) -> bool {
-    app.get_webview_window(tray::MAIN_WINDOW_LABEL)
-        .and_then(|win| win.is_maximized().ok())
-        .unwrap_or(false)
+fn window_toggle_maximize(app: AppHandle, state: State<'_, AppState>) -> bool {
+    let Some(win) = app.get_webview_window(tray::MAIN_WINDOW_LABEL) else {
+        return false;
+    };
+    let (Ok(cur_pos), Ok(cur_size)) = (win.outer_position(), win.outer_size()) else {
+        return false;
+    };
+    let from = WindowRect {
+        x: cur_pos.x as f64,
+        y: cur_pos.y as f64,
+        w: cur_size.width as f64,
+        h: cur_size.height as f64,
+    };
+    let is_max = state.window_maximized.load(Ordering::SeqCst);
+    let gen = state.window_anim_gen.fetch_add(1, Ordering::SeqCst) + 1;
+
+    if is_max {
+        let to = state
+            .window_restore_rect
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or(WindowRect {
+                x: from.x + 80.0,
+                y: from.y + 60.0,
+                w: (from.w - 160.0).max(960.0),
+                h: (from.h - 120.0).max(640.0),
+            });
+        state.window_maximized.store(false, Ordering::SeqCst);
+        animate_window_rect(app, win, from, to, gen, 260);
+        false
+    } else {
+        let Some(monitor) = win
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| win.primary_monitor().ok().flatten())
+        else {
+            let _ = win.maximize();
+            state.window_maximized.store(true, Ordering::SeqCst);
+            return true;
+        };
+        let work = monitor.work_area();
+        let to = WindowRect {
+            x: work.position.x as f64,
+            y: work.position.y as f64,
+            w: work.size.width as f64,
+            h: work.size.height as f64,
+        };
+        *state.window_restore_rect.lock().unwrap() = Some(from);
+        state.window_maximized.store(true, Ordering::SeqCst);
+        animate_window_rect(app, win, from, to, gen, 280);
+        true
+    }
+}
+
+#[tauri::command]
+fn window_is_maximized(state: State<'_, AppState>) -> bool {
+    state.window_maximized.load(Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -1536,6 +1854,170 @@ fn autostart_desktop_path() -> Option<std::path::PathBuf> {
     directories::BaseDirs::new().map(|b| b.config_dir().join("autostart/trashee.desktop"))
 }
 
+const STARTUP_SOUND_MP3: &[u8] =
+    include_bytes!("../../src/renderer/src/assets/sounds/startup.mp3");
+
+#[tauri::command]
+fn is_autostart_launch() -> bool {
+    std::env::args().any(|a| a == "--autostart")
+}
+
+#[tauri::command]
+fn ui_play_startup(volume: f32) {
+    let vol = volume.clamp(0.05, 1.0);
+    std::thread::spawn(move || {
+        let Ok((_stream, handle)) = rodio::OutputStream::try_default() else {
+            return;
+        };
+        let cursor = std::io::Cursor::new(STARTUP_SOUND_MP3);
+        let Ok(decoder) = rodio::Decoder::new(cursor) else {
+            return;
+        };
+        let Ok(sink) = rodio::Sink::try_new(&handle) else {
+            return;
+        };
+        sink.set_volume(vol);
+        sink.append(decoder);
+        sink.sleep_until_end();
+    });
+}
+
+#[tauri::command]
+async fn update_start_seamless(app: AppHandle, version: String, accent: Option<[u8; 3]>) {
+    let h = app.clone();
+    let rgb = accent.unwrap_or([255, 132, 112]);
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::set_pending_update_info(&version, rgb);
+        update_overlay::launch_update_overlay(&h, "real", &version, rgb);
+    });
+}
+
+#[tauri::command]
+fn update_overlay_ready() -> Option<update_overlay::UpdateOverlayPayload> {
+    update_overlay::get_pending_payload()
+}
+
+#[tauri::command]
+async fn update_overlay_begin_dissolve(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::begin_main_dissolve(&h);
+    });
+}
+
+#[tauri::command]
+async fn update_overlay_hide_main(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::hide_main_for_update(&h);
+    });
+}
+
+#[tauri::command]
+async fn update_overlay_show_main(app: AppHandle, version: String) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::show_main_after_update(&h, &version);
+    });
+}
+
+#[tauri::command]
+async fn update_overlay_close(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::close_update_overlay(&h);
+    });
+}
+
+#[tauri::command]
+fn update_consume_just_updated(app: AppHandle) -> Option<update_overlay::JustUpdatedMarker> {
+    let marker = update_overlay::consume_just_updated()?;
+    if marker.resume_playback {
+        app.state::<AppState>().audio.set_fade_gain(0.0);
+    }
+    let h = app.clone();
+    let v_clone = marker.version.clone();
+    let accent = marker.accent;
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::launch_update_overlay(&h, "relaunch", &v_clone, accent);
+    });
+    Some(marker)
+}
+
+#[tauri::command]
+fn audio_fade_in(state: State<'_, AppState>, ms: Option<u64>) {
+    state.audio.start_fade_in(ms.unwrap_or(1000));
+}
+
+#[tauri::command]
+fn hud_set_view(view: String) {
+    hud::set_last_view(&view);
+}
+
+#[tauri::command]
+async fn transition_to_fullscreen(
+    app: AppHandle,
+    accent: Option<[u8; 3]>,
+    target: Option<String>,
+) {
+    let h = app.clone();
+    let rgb = accent.unwrap_or([255, 132, 112]);
+    let _ = app.run_on_main_thread(move || {
+        let view = if let Some(t) = target {
+            hud::set_last_view(&t);
+            hud::last_view()
+        } else {
+            hud::last_view()
+        };
+        let mode = if view == "ambient" { "to-fullscreen" } else { "to-hud" };
+        update_overlay::launch_update_overlay(&h, mode, view, rgb);
+    });
+}
+
+#[tauri::command]
+async fn transition_to_window(
+    app: AppHandle,
+    accent: Option<[u8; 3]>,
+    source: Option<String>,
+) {
+    let h = app.clone();
+    let rgb = accent.unwrap_or([255, 132, 112]);
+    let _ = app.run_on_main_thread(move || {
+        let view = if let Some(s) = source {
+            hud::set_last_view(&s);
+            hud::last_view()
+        } else {
+            hud::last_view()
+        };
+        let mode = if view == "ambient" { "to-window" } else { "from-hud" };
+        update_overlay::launch_update_overlay(&h, mode, view, rgb);
+    });
+}
+
+#[tauri::command]
+async fn transition_swap_to_hud(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::swap_to_fullscreen_hud(&h);
+    });
+}
+
+#[tauri::command]
+async fn transition_begin_hud_exit(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::begin_hud_exit(&h);
+    });
+}
+
+#[tauri::command]
+async fn transition_swap_to_main(app: AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        update_overlay::swap_to_main_window(&h);
+    });
+}
+
 #[tauri::command]
 fn autostart_get() -> bool {
     #[cfg(target_os = "macos")]
@@ -1595,6 +2077,7 @@ fn autostart_set(enabled: bool) -> Result<(), String> {
                <key>ProgramArguments</key>\n\
                <array>\n\
                  <string>{exe_escaped}</string>\n\
+                 <string>--autostart</string>\n\
                </array>\n\
                <key>RunAtLoad</key>\n\
                <true/>\n\
@@ -1696,6 +2179,7 @@ fn hud_set_hotkey(app: AppHandle, state: State<'_, AppState>, hotkey: String) ->
 
 pub fn run() {
     let http = build_yandex_http_client();
+    let ext_http = build_system_proxy_http_client();
     let offline = Arc::new(OfflineLibrary::new());
     let fallback = Arc::new(FallbackManager::new(http.clone()));
 
@@ -1846,8 +2330,10 @@ pub fn run() {
             });
 
             let active_hotkey = hud::register_initial_hotkey(&handle);
+            let scrobble_http = http.clone();
             let state = AppState {
                 http,
+                ext_http,
                 api: RwLock::new(None),
                 login_cancelled: AtomicBool::new(false),
                 login_tx: std::sync::Mutex::new(None),
@@ -1861,11 +2347,17 @@ pub fn run() {
                 mini: MiniManager::new(),
                 updater: UpdateManager::new(),
                 voice: VoiceManager::new(),
+                whisper: WhisperManager::new(),
                 sync: SyncManager::new(),
+                stats: StatsManager::new(),
+                scrobble: ScrobbleManager::new(scrobble_http),
                 snapshot: RwLock::new(QueueSnapshot::default()),
                 shuffle_pass: std::sync::Mutex::new(None),
                 hud_hotkey: std::sync::Mutex::new(active_hotkey),
                 vis_windows: std::sync::Mutex::new(std::collections::HashSet::new()),
+                window_maximized: AtomicBool::new(false),
+                window_restore_rect: std::sync::Mutex::new(None),
+                window_anim_gen: AtomicU64::new(0),
             };
             app.manage(state);
 
@@ -1903,6 +2395,7 @@ pub fn run() {
                     let st = app.state::<AppState>();
                     st.quitting.store(true, Ordering::SeqCst);
                     st.voice.stop(app);
+                    st.whisper.cancel_transcription(app);
                     st.sync.stop_servers(app);
                     app.exit(0);
                 }
@@ -2028,6 +2521,7 @@ pub fn run() {
             mini_state,
             mini_toggle,
             mini_config,
+            mini_notch_geom,
             mini_last_track,
             mini_set_look,
             mini_set_anchor,
@@ -2059,6 +2553,13 @@ pub fn run() {
             voice_profile_get,
             voice_profile_save,
             voice_profile_delete,
+            whisper_status,
+            whisper_download_model,
+            whisper_cancel_download,
+            whisper_remove_model,
+            whisper_transcribe,
+            whisper_cancel,
+            whisper_clear_cache,
             track_download,
             app_reveal,
             discord_available,
@@ -2074,6 +2575,23 @@ pub fn run() {
             sync_command,
             sync_handoff,
             sync_pull_from,
+            sync_room_publish,
+            player_get_dsp,
+            player_set_dsp,
+            cache_get_limit,
+            cache_set_limit,
+            ym_chart,
+            ym_wave_start_tuned,
+            stats_record,
+            stats_summary,
+            stats_clear,
+            resume_save,
+            resume_load,
+            scrobble_get_config,
+            scrobble_set_config,
+            scrobble_submit,
+            backup_export,
+            backup_import,
             hud_toggle,
             hud_show,
             hud_hide,
@@ -2084,6 +2602,22 @@ pub fn run() {
             hud_set_hotkey,
             autostart_get,
             autostart_set,
+            is_autostart_launch,
+            ui_play_startup,
+            update_start_seamless,
+            update_overlay_ready,
+            update_overlay_begin_dissolve,
+            update_overlay_hide_main,
+            update_overlay_show_main,
+            update_overlay_close,
+            update_consume_just_updated,
+            audio_fade_in,
+            hud_set_view,
+            transition_to_fullscreen,
+            transition_to_window,
+            transition_swap_to_hud,
+            transition_begin_hud_exit,
+            transition_swap_to_main,
             window_minimize,
             window_toggle_maximize,
             window_is_maximized,

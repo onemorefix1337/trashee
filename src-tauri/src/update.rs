@@ -622,9 +622,21 @@ fn can_restart() -> bool {
 }
 
 fn exit_for_update(app: &AppHandle) {
-    app.state::<crate::AppState>()
-        .quitting
-        .store(true, Ordering::SeqCst);
+    let state = app.state::<crate::AppState>();
+    let audio_st = state.audio.get_state();
+    let fallback_version = state
+        .updater
+        .get()
+        .info
+        .map(|i| i.version)
+        .unwrap_or_default();
+    crate::update_overlay::mark_just_updated_for_exit(
+        &fallback_version,
+        audio_st.playing,
+        audio_st.position,
+    );
+    state.audio.fade_out_blocking(650);
+    state.quitting.store(true, Ordering::SeqCst);
     app.exit(0);
 }
 

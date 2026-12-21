@@ -25,6 +25,7 @@ import {
   setVolume,
   toggle
 } from './player'
+import { playUiSound } from '../lib/ui-sounds'
 import { showToast } from './toast'
 
 const LOOKUP_CHUNK = 50
@@ -145,8 +146,10 @@ async function receiveHandoff(fromName: string, handoff: Handoff): Promise<void>
     )
     const lag = handoff.playing ? (Date.now() - started) / 1000 + HANDOVER_LAG_SECONDS : 0
     playQueueAt(queue, index, handoff.positionMs / 1000 + lag, handoff.playing)
+    playUiSound('handoff')
     showToast(`Играет с «${fromName}»`)
   } catch {
+    playUiSound('error')
     showToast(`Не удалось принять музыку с «${fromName}»`)
   }
 }
@@ -172,8 +175,10 @@ export async function handoffTo(deviceId: string, deviceName?: string): Promise<
   const delivered = await window.api.syncHandoff(deviceId, handoff)
   if (delivered) {
     pause()
+    playUiSound('handoff')
     if (deviceName) showToast(`Передано на «${deviceName}»`)
   } else {
+    playUiSound('error')
     showToast('Устройство не в сети')
   }
   return delivered

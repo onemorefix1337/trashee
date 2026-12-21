@@ -20,6 +20,7 @@ interface Props {
   collapseOnExit?: boolean
   onRemove?: (index: number) => void
   onMoveUp?: (index: number) => void
+  onReorder?: (from: number, to: number) => void
 }
 
 /** Animated bars on the cover of the playing track; they freeze while paused. */
@@ -42,7 +43,13 @@ function Row({
   collapseOnExit,
   onPlay,
   onRemove,
-  onMoveUp
+  onMoveUp,
+  draggable,
+  dragOver,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd
 }: {
   track: Track
   index: number
@@ -51,6 +58,12 @@ function Row({
   onPlay: (i: number) => void
   onRemove?: (i: number) => void
   onMoveUp?: (i: number) => void
+  draggable?: boolean
+  dragOver?: boolean
+  onDragStart?: (i: number) => void
+  onDragOver?: (i: number) => void
+  onDrop?: (i: number) => void
+  onDragEnd?: () => void
 }): JSX.Element {
   const cover = coverUrl(track, '100x100')
   const [menu, setMenu] = useState<MenuPoint | null>(null)
@@ -58,7 +71,35 @@ function Row({
 
   return (
     <motion.div
-      className={`row${active ? ' active' : ''}${track.available ? '' : ' unavailable'}`}
+      className={`row${active ? ' active' : ''}${track.available ? '' : ' unavailable'}${dragOver ? ' drag-over' : ''}`}
+      draggable={draggable}
+      data-draggable={draggable ? 'true' : undefined}
+      onDragStart={
+        draggable
+          ? (event) => {
+              const de = event as unknown as DragEvent
+              de.dataTransfer?.setData('text/plain', String(index))
+              onDragStart?.(index)
+            }
+          : undefined
+      }
+      onDragOver={
+        draggable
+          ? (event) => {
+              event.preventDefault()
+              onDragOver?.(index)
+            }
+          : undefined
+      }
+      onDrop={
+        draggable
+          ? (event) => {
+              event.preventDefault()
+              onDrop?.(index)
+            }
+          : undefined
+      }
+      onDragEnd={draggable ? onDragEnd : undefined}
       onContextMenu={(event) => {
         event.preventDefault()
         setMenu({ x: event.clientX, y: event.clientY })
@@ -151,8 +192,11 @@ export default function TrackList({
   activeIndex,
   collapseOnExit = false,
   onRemove,
-  onMoveUp
+  onMoveUp,
+  onReorder
 }: Props): JSX.Element {
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const [dragOver, setDragOver] = useState<number | null>(null)
   // The same track can be queued twice, so keys carry the occurrence number.
   const seen = new Map<string, number>()
   const items = tracks.map((track, index) => {
@@ -174,6 +218,24 @@ export default function TrackList({
             onPlay={onPlay}
             onRemove={onRemove}
             onMoveUp={onMoveUp}
+            draggable={Boolean(onReorder)}
+            dragOver={dragOver === index && dragFrom !== null && dragFrom !== index}
+            onDragStart={(i) => {
+              setDragFrom(i)
+              setDragOver(i)
+            }}
+            onDragOver={(i) => setDragOver(i)}
+            onDrop={(to) => {
+              if (dragFrom !== null && dragFrom !== to) {
+                onReorder?.(dragFrom, to)
+              }
+              setDragFrom(null)
+              setDragOver(null)
+            }}
+            onDragEnd={() => {
+              setDragFrom(null)
+              setDragOver(null)
+            }}
           />
         ))}
       </AnimatePresence>

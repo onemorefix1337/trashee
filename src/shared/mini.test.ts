@@ -71,6 +71,8 @@ test('a patch changes only what it names and ignores nonsense', () => {
   assert.deepEqual(mergeMiniLook(wide, { height: 'tall', lyrics: 'yes', opacity: NaN }), wide)
   assert.deepEqual(mergeMiniLook(wide, null), wide)
   assert.equal(mergeMiniLook(DEFAULT_MINI_LOOK, { opacity: 0.456 }).opacity, 0.46)
+  assert.equal(mergeMiniLook(DEFAULT_MINI_LOOK, { shape: 'notch' }).shape, 'notch')
+  assert.equal(mergeMiniLook(DEFAULT_MINI_LOOK, { shape: 'invalid' }).shape, 'card')
 })
 
 test('the window is taller by one line of the lyrics only while it is open', () => {

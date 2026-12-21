@@ -35,6 +35,8 @@ button {
   inset: 0;
   border-radius: 20px;
   overflow: hidden;
+  clip-path: inset(0 round 20px);
+  isolation: isolate;
   /* --a is the opacity chosen in the settings; it only thins the background, never the text. */
   background: rgb(11 11 13 / var(--a, 1));
   border: 1px solid rgba(255, 255, 255, 0.09);
@@ -44,6 +46,8 @@ button {
 #bgs {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
   opacity: var(--a, 1);
 }
 
@@ -514,4 +518,189 @@ button {
     animation-duration: 0.01s !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* ---------- Notch / Dynamic Island preset ---------- */
+html[data-shape='notch'] #card {
+  inset: 0 auto auto 50%;
+  transform: translateX(-50%);
+  width: var(--notch-w, 188px);
+  height: var(--notch-h, 34px);
+  border-radius: 0 0 12px 12px;
+  clip-path: none;
+  overflow: visible;
+  background: #000;
+  border: none;
+  box-shadow: none;
+  opacity: 0;
+  -webkit-app-region: no-drag;
+  transition:
+    width 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s ease,
+    opacity 0.1s ease 0.28s;
+}
+
+/* External monitors / non-notched displays: show a whisper-thin top lip so hover zone is discoverable */
+html[data-shape='notch'][data-has-notch='false'] #card {
+  width: 148px;
+  height: 6px;
+  border-radius: 0 0 8px 8px;
+  background: rgba(10, 10, 14, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 0;
+  opacity: 0.85;
+}
+
+/* Concave bezel ears melting seamlessly into the top edge / MacBook notch */
+html[data-shape='notch'] #card::before,
+html[data-shape='notch'] #card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+html[data-shape='notch'] #card::before {
+  left: -15.5px;
+  background: radial-gradient(circle at 0 100%, transparent 15.5px, #000 16px);
+}
+
+html[data-shape='notch'] #card::after {
+  right: -15.5px;
+  background: radial-gradient(circle at 100% 100%, transparent 15.5px, #000 16px);
+}
+
+html[data-shape='notch'][data-hovered='true'] #card,
+html[data-shape='notch'][data-has-notch='false'] #card:hover {
+  width: 428px;
+  height: calc(var(--notch-h, 34px) + 142px);
+  border-radius: 0 0 26px 26px;
+  background: #000;
+  border: none;
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  opacity: 1;
+  transition:
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.3s ease,
+    opacity 0.03s linear;
+}
+
+html[data-shape='notch'][data-has-notch='false'][data-hovered='true'] #card,
+html[data-shape='notch'][data-has-notch='false'] #card:hover {
+  height: 152px;
+}
+
+html[data-shape='notch'][data-hovered='true'] #card::before,
+html[data-shape='notch'][data-hovered='true'] #card::after,
+html[data-shape='notch'][data-has-notch='false'] #card:hover::before,
+html[data-shape='notch'][data-has-notch='false'] #card:hover::after {
+  opacity: 1;
+}
+
+html[data-shape='notch'] #bgs {
+  border-radius: inherit;
+  overflow: hidden;
+  opacity: 0;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent var(--notch-h, 34px),
+    rgba(0, 0, 0, 0.85) calc(var(--notch-h, 34px) + 34px),
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent var(--notch-h, 34px),
+    rgba(0, 0, 0, 0.85) calc(var(--notch-h, 34px) + 34px),
+    #000 100%
+  );
+  transition: opacity 0.34s ease;
+}
+
+html[data-shape='notch'][data-has-notch='false'] #bgs {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+html[data-shape='notch'][data-hovered='true'] #bgs,
+html[data-shape='notch'][data-has-notch='false'] #card:hover #bgs {
+  opacity: calc(var(--a, 1) * 0.52);
+}
+
+html[data-shape='notch'] #shell {
+  animation: none;
+  overflow: hidden;
+  border-radius: inherit;
+  padding-top: var(--notch-h, 34px);
+  opacity: 0;
+  transform: translateY(-10px) scale(0.95);
+  pointer-events: none;
+  transition:
+    opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-shape='notch'][data-has-notch='false'] #shell {
+  padding-top: 6px;
+}
+
+html[data-shape='notch'][data-hovered='true'] #shell,
+html[data-shape='notch'][data-has-notch='false'] #card:hover #shell {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity 0.26s ease 0.08s,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
+}
+
+html[data-shape='notch'] .corner {
+  top: calc(var(--notch-h, 34px) + 10px);
+  right: 12px;
+  opacity: 0;
+  transition: opacity 0.2s ease 0.1s;
+}
+
+html[data-shape='notch'][data-has-notch='false'] .corner {
+  top: 10px;
+}
+
+html[data-shape='notch'][data-hovered='true'] .corner,
+html[data-shape='notch'][data-has-notch='false'] #card:hover .corner {
+  opacity: 1;
+}
+
+html[data-shape='notch'] #top {
+  padding: 10px 18px 6px;
+  gap: 12px;
+}
+
+html[data-shape='notch'] #art-wrap {
+  width: 58px;
+  height: 58px;
+  border-radius: 11px;
+}
+
+html[data-shape='notch'] #sep {
+  margin: 0 18px;
+}
+
+html[data-shape='notch'] #ctrls {
+  padding: 6px 0 10px;
+}
+
+html[data-shape='notch'] #expand,
+html[data-shape='notch'] #lyric-band {
+  display: none;
 }

@@ -26,10 +26,14 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
     let skip_splash = INITIAL_SPLASH_SHOWN.swap(true, Ordering::SeqCst);
 
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        crate::hud::set_opened_from_main(false);
+        #[cfg(target_os = "macos")]
+        let _ = app.show();
         harden_webview(&win);
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+        let _ = tauri::Emitter::emit_to(app, MAIN_WINDOW_LABEL, "window:ensure-visible", ());
         return;
     }
 

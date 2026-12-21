@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { Api, MiniApi } from '../../../shared/api'
-import type { MiniCommand, MiniConfig, MiniLook, MiniTrack } from '../../../shared/mini'
+import type { MiniCommand, MiniConfig, MiniLook, MiniTrack, NotchGeometry } from '../../../shared/mini'
 import type {
   Account,
   CacheInfo,
@@ -22,16 +22,21 @@ import type {
 import type { PresenceInfo } from '../../../shared/discord'
 import type { DeviceRef, DeviceStatus, Handoff, NowPlaying, SyncCommand, SyncStatus } from '../../../shared/sync'
 import type { AppInfo, UpdateState } from '../../../shared/update'
+import type { SpeakerProfile, VoiceConfig, VoiceEvent, VoiceModelKind, VoiceModels, VoiceModelState } from '../../../shared/voice'
+import type { DspSettings } from '../../../shared/dsp'
 import type {
-  SpeakerProfile,
-  VoiceConfig,
-  VoiceEvent,
-  VoiceModelKind,
-  VoiceModels,
-  VoiceModelState
-} from '../../../shared/voice'
+  WhisperLanguage,
+  WhisperProgressEvent,
+  WhisperStatus,
+  WhisperTier
+} from '../../../shared/whisper'
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+export interface FallbackStatus {
+  trackId: string
+  phase: 'searching' | 'downloading' | 'done'
+}
 
 export interface RustAudioState {
   playing: boolean
@@ -108,6 +113,118 @@ export const rustSystem = {
   autostartSet: (enabled: boolean): Promise<void> => invoke('autostart_set', { enabled })
 }
 
+export interface StatsSummary {
+  totalPlays: number
+  totalSec: number
+  skips: number
+  topTracks: { track: Track; plays: number; totalSec: number }[]
+  topArtists: { name: string; plays: number; totalSec: number }[]
+  recent: { track: Track; playedSec: number; skipped: boolean; timestampMs: number; hour: number }[]
+  hourly: number[]
+}
+
+export interface ResumeState {
+  queue: Track[]
+  index: number
+  position: number
+  savedAtMs: number
+}
+
+export interface ScrobbleConfig {
+  enabled: boolean
+  listenbrainzToken: string
+}
+
+export const rustDsp = {
+  get: (): Promise<DspSettings> => invoke('player_get_dsp'),
+  set: (settings: DspSettings): Promise<DspSettings> => invoke('player_set_dsp', { settings })
+}
+
+export const rustCache = {
+  getLimitMb: (): Promise<number> => invoke('cache_get_limit'),
+  setLimitMb: (mb: number): Promise<number> => invoke('cache_set_limit', { mb })
+}
+
+export const rustChart = {
+  fetch: (): Promise<Track[]> => invoke('ym_chart')
+}
+
+export const rustWaveTuned = {
+  start: (opts: {
+    seed?: string
+    moodEnergy?: string
+    diversity?: string
+    language?: string
+  }): Promise<WaveBatch> =>
+    invoke('ym_wave_start_tuned', {
+      seed: opts.seed,
+      moodEnergy: opts.moodEnergy,
+      diversity: opts.diversity,
+      language: opts.language
+    })
+}
+
+export const rustStats = {
+  record: (track: Track, playedSec: number, skipped: boolean, hour: number): Promise<void> =>
+    invoke('stats_record', { track, playedSec, skipped, hour }),
+  summary: (days?: number): Promise<StatsSummary> => invoke('stats_summary', { days }),
+  clear: (): Promise<void> => invoke('stats_clear'),
+  saveResume: (resume: ResumeState): Promise<void> => invoke('resume_save', { resume }),
+  loadResume: (): Promise<ResumeState | null> => invoke('resume_load')
+}
+
+export const rustScrobble = {
+  getConfig: (): Promise<ScrobbleConfig> => invoke('scrobble_get_config'),
+  setConfig: (config: ScrobbleConfig): Promise<void> => invoke('scrobble_set_config', { config }),
+  submit: (artist: string, track: string, release?: string): Promise<boolean> =>
+    invoke('scrobble_submit', { artist, track, release })
+}
+
+export const rustBackup = {
+  exportAll: (appSettings: unknown): Promise<Record<string, unknown>> =>
+    invoke('backup_export', { appSettings }),
+  importAll: (payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+    invoke('backup_import', { payload })
+}
+
+export const rustSyncRoom = {
+  publish: (roomState: Record<string, unknown>): Promise<number> =>
+    invoke('sync_room_publish', { roomState }),
+  onRoom: (cb: (state: Record<string, unknown>) => void): (() => void) =>
+    onTauriEvent<Record<string, unknown>>('sync:room', cb)
+}
+
+export const rustWhisper = {
+  status: (): Promise<WhisperStatus> => invoke('whisper_status'),
+  downloadModel: (tier: WhisperTier): Promise<WhisperStatus> =>
+    invoke('whisper_download_model', { tier }),
+  cancelDownload: (tier: WhisperTier): Promise<void> =>
+    invoke('whisper_cancel_download', { tier }),
+  removeModel: (tier: WhisperTier): Promise<WhisperStatus> =>
+    invoke('whisper_remove_model', { tier }),
+  transcribe: (opts: {
+    trackId: string
+    tier: WhisperTier
+    language: WhisperLanguage
+    durationSec: number
+    force?: boolean
+  }): Promise<Lyrics> =>
+    invoke('whisper_transcribe', {
+      trackId: opts.trackId,
+      tier: opts.tier,
+      language: opts.language,
+      durationSec: opts.durationSec,
+      force: opts.force ?? false
+    }),
+  cancel: (): Promise<void> => invoke('whisper_cancel'),
+  clearCache: (trackId?: string): Promise<void> =>
+    invoke('whisper_clear_cache', { trackId: trackId ?? null }),
+  onStatus: (cb: (status: WhisperStatus) => void): (() => void) =>
+    onTauriEvent<WhisperStatus>('whisper:status', cb),
+  onProgress: (cb: (event: WhisperProgressEvent) => void): (() => void) =>
+    onTauriEvent<WhisperProgressEvent>('whisper:progress', cb)
+}
+
 export const rustAudio = {
   syncQueue: (snapshot: Omit<RustQueueSnapshot, 'account'>): Promise<void> =>
     invoke('player_sync_queue', snapshot),
@@ -135,7 +252,9 @@ export const rustAudio = {
   onSpectrum: (cb: (bars: number[]) => void): (() => void) =>
     onTauriEvent<number[]>('player:spectrum', cb),
   onLike: (cb: (ev: { id: string; liked: boolean }) => void): (() => void) =>
-    onTauriEvent<{ id: string; liked: boolean }>('player:like', cb)
+    onTauriEvent<{ id: string; liked: boolean }>('player:like', cb),
+  onFallbackStatus: (cb: (ev: FallbackStatus) => void): (() => void) =>
+    onTauriEvent<FallbackStatus>('player:fallback-status', cb)
 }
 
 export function installTauriBridge(): void {
@@ -207,8 +326,12 @@ export function installTauriBridge(): void {
 
     syncEnable: (on: boolean): Promise<SyncStatus> => invoke('sync_enable', { on }),
     syncStatus: (): Promise<SyncStatus | null> => invoke('sync_status'),
-    syncPair: (): Promise<{ code: string; expiresAt: number; addresses: string[] } | null> =>
-      invoke('sync_pair'),
+    syncPair: (): Promise<{
+      code: string
+      expiresAt: number
+      addresses: string[]
+      qrPayload?: string
+    } | null> => invoke('sync_pair'),
     syncCancelPair: (): void => {
       void invoke('sync_cancel_pair')
     },
@@ -321,12 +444,23 @@ export function installTauriMiniBridge(): void {
     },
     onLook: (cb: (look: MiniLook) => void) => {
       void invoke<MiniConfig>('mini_config').then((cfg) =>
-        cb({ opacity: cfg.opacity, width: cfg.width, height: cfg.height, lyrics: cfg.lyrics })
+        cb({
+          opacity: cfg.opacity,
+          width: cfg.width,
+          height: cfg.height,
+          lyrics: cfg.lyrics,
+          shape: cfg.shape
+        })
       )
       return onTauriEvent<MiniLook>('mini:look', cb)
     },
     onShow: noop,
-    onHide: noop
+    onHide: noop,
+    onNotchGeom: (cb: (geom: NotchGeometry) => void) => {
+      void invoke<NotchGeometry>('mini_notch_geom').then((g) => g && cb(g))
+      return onTauriEvent<NotchGeometry>('mini:notch-geom', cb)
+    },
+    onNotchHover: (cb: (hovered: boolean) => void) => onTauriEvent<boolean>('mini:notch-hover', cb)
   }
 
   ;(window as unknown as { mini: MiniApi }).mini = mini

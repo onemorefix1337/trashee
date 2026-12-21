@@ -5,7 +5,8 @@ import {
   miniArtSize,
   type MiniCommand,
   type MiniLook,
-  type MiniTrack
+  type MiniTrack,
+  type NotchGeometry
 } from '../../../shared/mini'
 import { coverUrl, dominantColor } from '../lib/cover'
 import './mini.css'
@@ -104,8 +105,10 @@ function showCover(coverUri: string | undefined): void {
 let lyricsOpen = false
 function applyLook(look: MiniLook): void {
   const style = document.documentElement.style
+  const shape = look.shape === 'notch' ? 'notch' : 'card'
+  document.documentElement.dataset.shape = shape
   style.setProperty('--a', String(look.opacity))
-  style.setProperty('--art', `${miniArtSize(look.height)}px`)
+  style.setProperty('--art', `${shape === 'notch' ? 62 : miniArtSize(look.height)}px`)
   style.setProperty('--band', `${MINI_LYRICS_HEIGHT}px`)
   lyricsOpen = look.lyrics
   shell.classList.toggle('lyrics-open', lyricsOpen)
@@ -169,8 +172,21 @@ window.addEventListener(
   true
 )
 
+function applyNotchGeom(geom: NotchGeometry): void {
+  const root = document.documentElement
+  root.dataset.hasNotch = geom.hasNotch ? 'true' : 'false'
+  root.style.setProperty('--notch-w', `${Math.round(geom.width)}px`)
+  root.style.setProperty('--notch-h', `${Math.round(geom.height)}px`)
+}
+
+function applyNotchHover(hovered: boolean): void {
+  document.documentElement.dataset.hovered = hovered ? 'true' : 'false'
+}
+
 window.mini.onLook(applyLook)
 window.mini.onState(render)
+window.mini.onNotchGeom?.(applyNotchGeom)
+window.mini.onNotchHover?.(applyNotchHover)
 window.mini.onShow(() => {
   shell.classList.remove('out')
   shell.style.animation = 'none'

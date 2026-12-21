@@ -1,5 +1,6 @@
 use crate::storage::app_data_dir;
 use std::fs;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -7,6 +8,30 @@ use tauri::{
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 pub const HUD_WINDOW_LABEL: &str = "hud";
+static HUD_FROM_MAIN: AtomicBool = AtomicBool::new(false);
+// 0 = browse, 1 = stage, 2 = ambient (fullscreen)
+static LAST_HUD_VIEW: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_opened_from_main(val: bool) {
+    HUD_FROM_MAIN.store(val, Ordering::SeqCst);
+}
+
+pub fn set_last_view(view: &str) {
+    let code = match view {
+        "ambient" => 2,
+        "stage" => 1,
+        _ => 0,
+    };
+    LAST_HUD_VIEW.store(code, Ordering::SeqCst);
+}
+
+pub fn last_view() -> &'static str {
+    match LAST_HUD_VIEW.load(Ordering::SeqCst) {
+        2 => "ambient",
+        1 => "stage",
+        _ => "browse",
+    }
+}
 #[cfg(target_os = "macos")]
 pub const DEFAULT_HUD_HOTKEY: &str = "CommandOrControl+Shift+Space";
 #[cfg(not(target_os = "macos"))]
@@ -182,16 +207,43 @@ pub fn mark_hud_ready(app: &AppHandle) {
 }
 
 pub fn toggle_hud(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        if win.is_visible().unwrap_or(false) {
-            let _ = app.emit_to(HUD_WINDOW_LABEL, "hud:close", ());
+    if let Some(ov) = app.get_webview_window(crate::update_overlay::UPDATE_OVERLAY_LABEL) {
+        if ov.is_visible().unwrap_or(false) {
             return;
         }
     }
+    if let Some(win) = app.get_webview_window(HUD_WINDOW_LABEL) {
+        if win.is_visible().unwrap_or(false) {
+            let accent = crate::update_overlay::last_accent();
+            let view = last_view();
+            if HUD_FROM_MAIN.swap(false, Ordering::SeqCst) {
+                let mode = if view == "ambient" { "to-window" } else { "from-hud" };
+                crate::update_overlay::launch_update_overlay(app, mode, view, accent);
+                return;
+            }
+            crate::update_overlay::launch_update_overlay(app, "dissolve-space", view, accent);
+            return;
+        }
+    }
+    if let Some(main_win) = app.get_webview_window(crate::tray::MAIN_WINDOW_LABEL) {
+        if main_win.is_visible().unwrap_or(false)
+            && main_win.is_focused().unwrap_or(false)
+            && !main_win.is_minimized().unwrap_or(false)
+        {
+            HUD_FROM_MAIN.store(true, Ordering::SeqCst);
+            let accent = crate::update_overlay::last_accent();
+            let view = last_view();
+            let mode = if view == "ambient" { "to-fullscreen" } else { "to-hud" };
+            crate::update_overlay::launch_update_overlay(app, mode, view, accent);
+            return;
+        }
+    }
+    HUD_FROM_MAIN.store(false, Ordering::SeqCst);
     show_hud(app);
 }
 
 pub fn hide_hud(app: &AppHandle) {
+    HUD_FROM_MAIN.store(false, Ordering::SeqCst);
     if let Some(state) = app.try_state::<crate::AppState>() {
         state.set_window_visualizer(HUD_WINDOW_LABEL, false);
     }
@@ -201,6 +253,7 @@ pub fn hide_hud(app: &AppHandle) {
 }
 
 pub fn switch_from_main(app: &AppHandle) {
+    HUD_FROM_MAIN.store(true, Ordering::SeqCst);
     show_hud(app);
     if let Some(main_win) = app.get_webview_window(crate::tray::MAIN_WINDOW_LABEL) {
         let _ = main_win.hide();
@@ -208,6 +261,7 @@ pub fn switch_from_main(app: &AppHandle) {
 }
 
 pub fn open_main_from_hud(app: &AppHandle) {
+    HUD_FROM_MAIN.store(false, Ordering::SeqCst);
     hide_hud(app);
     crate::tray::show_or_recreate_main_window(app);
 }

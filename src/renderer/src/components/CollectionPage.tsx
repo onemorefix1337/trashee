@@ -47,6 +47,8 @@ export default function CollectionPage({
   const [failed, setFailed] = useState(false)
   const [pinError, setPinError] = useState(false)
   const [showAll, setShowAll] = useState(false)
+  const [filterText, setFilterText] = useState('')
+  const [sortBy, setSortBy] = useState<'default' | 'title' | 'artist' | 'duration'>('default')
   const playingId = usePlayer((s) => currentTrack(s)?.id)
   // A playlist without uid/kind (generated ones) cannot be pinned through the API.
   const pinnable =
@@ -68,11 +70,32 @@ export default function CollectionPage({
   const data = loaded?.ref === collectionRef ? loaded.data : null
   const cover = coverUrl(data ?? undefined, '300x300')
 
-  // An artist has far more tracks than fit before the albums; show the top ones and let the rest wait.
-  const shownTracks = (collection: Collection): Collection['tracks'] =>
-    collectionRef.type === 'artist' && !showAll
-      ? collection.tracks.slice(0, TOP_TRACKS)
-      : collection.tracks
+  const shownTracks = (collection: Collection): Collection['tracks'] => {
+    const base =
+      collectionRef.type === 'artist' && !showAll
+        ? collection.tracks.slice(0, TOP_TRACKS)
+        : collection.tracks
+    const q = filterText.trim().toLowerCase()
+    const filtered = q
+      ? base.filter(
+          (t) =>
+            t.title.toLowerCase().includes(q) ||
+            t.artists.some((a) => a.name.toLowerCase().includes(q))
+        )
+      : base
+    if (sortBy === 'default') return filtered
+    const copy = [...filtered]
+    copy.sort((a, b) => {
+      if (sortBy === 'title') return a.title.localeCompare(b.title, 'ru')
+      if (sortBy === 'artist') {
+        const aa = a.artists[0]?.name ?? ''
+        const bb = b.artists[0]?.name ?? ''
+        return aa.localeCompare(bb, 'ru')
+      }
+      return a.durationMs - b.durationMs
+    })
+    return copy
+  }
 
   const togglePin = (): void => {
     if (!data) return
@@ -184,9 +207,39 @@ export default function CollectionPage({
       {data && data.tracks.length > 0 && (
         <>
           {collectionRef.type === 'artist' && <h3 className="section-title">Популярные треки</h3>}
+          {data.tracks.length > 6 && (
+            <div className="collection-filter-bar">
+              <input
+                type="search"
+                className="collection-filter-input"
+                placeholder="Фильтр по названию или артисту…"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+              />
+              {(['default', 'title', 'artist', 'duration'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`chip${sortBy === mode ? ' on' : ''}`}
+                  onClick={() => setSortBy(mode)}
+                >
+                  {mode === 'default'
+                    ? 'По умолчанию'
+                    : mode === 'title'
+                      ? 'Название'
+                      : mode === 'artist'
+                        ? 'Артист'
+                        : 'Длительность'}
+                </button>
+              ))}
+            </div>
+          )}
           <TrackList
             tracks={shownTracks(data)}
-            onPlay={(i) => playTracks(data.tracks, i)}
+            onPlay={(i) => {
+              const list = shownTracks(data)
+              playTracks(list, i)
+            }}
             activeIndex={shownTracks(data).findIndex((t) => t.id === playingId)}
           />
           {collectionRef.type === 'artist' && data.tracks.length > TOP_TRACKS && (

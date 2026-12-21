@@ -14,6 +14,7 @@ export type Route =
   | { page: 'player' }
   | { page: 'search'; focus: number }
   | { page: 'library' }
+  | { page: 'stats' }
   | { page: 'settings' }
   | { page: 'collection'; ref: CollectionRef }
   | { page: 'similar'; seed: SimilarSeed }

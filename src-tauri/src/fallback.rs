@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +33,7 @@ pub struct FallbackManager {
     always_prefer_uncensored: RwLock<bool>,
     cache_path: PathBuf,
     http: Client,
+    proxy_http: Client,
 }
 
 impl FallbackManager {
@@ -52,7 +54,16 @@ impl FallbackManager {
             always_prefer_uncensored: RwLock::new(false),
             cache_path,
             http,
+            proxy_http: crate::yandex::build_system_proxy_http_client(),
         }
+    }
+
+    pub fn http(&self) -> &Client {
+        &self.http
+    }
+
+    pub fn proxy_http(&self) -> &Client {
+        &self.proxy_http
     }
 
     fn save(&self) {
@@ -60,6 +71,18 @@ impl FallbackManager {
             if let Ok(json) = serde_json::to_string_pretty(&*guard) {
                 let _ = fs::write(&self.cache_path, json);
             }
+        }
+    }
+
+    pub fn invalidate(&self, track_id: &str) {
+        let removed = self
+            .mappings
+            .write()
+            .ok()
+            .and_then(|mut g| g.remove(track_id))
+            .is_some();
+        if removed {
+            self.save();
         }
     }
 
@@ -168,12 +191,36 @@ impl FallbackManager {
         artist: &str,
         title: &str,
     ) -> bool {
-        if let Ok(mut g) = self.mappings.write() {
-            g.remove(track_id);
-        }
+        self.invalidate(track_id);
         self.resolve_fallback(track_id, artist, title, None, true)
             .await
             .is_some()
+    }
+
+    async fn fetch_html(&self, url: &str) -> Option<String> {
+        const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+        let direct = self
+            .http
+            .get(url)
+            .header("User-Agent", UA)
+            .timeout(Duration::from_millis(3200))
+            .send()
+            .await;
+        let res = match direct {
+            Ok(r) if r.status().is_success() => r,
+            _ => self
+                .proxy_http
+                .get(url)
+                .header("User-Agent", UA)
+                .timeout(Duration::from_millis(4000))
+                .send()
+                .await
+                .ok()?,
+        };
+        if !res.status().is_success() {
+            return None;
+        }
+        res.text().await.ok()
     }
 
     async fn search_direct_audio(
@@ -182,68 +229,137 @@ impl FallbackManager {
         title: &str,
         target_duration_ms: Option<u64>,
     ) -> Option<String> {
-        let raw_q = format!("{artist} {title}");
-        let q = urlencoding::encode(&raw_q);
-        let search_url = format!("https://rus.hitmotop.com/search?q={q}");
-        const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-        let res = match self
-            .http
-            .get(&search_url)
-            .header("User-Agent", UA)
-            .timeout(std::time::Duration::from_secs(6))
-            .send()
-            .await
-        {
-            Ok(r) if r.status().is_success() => r,
-            _ => crate::yandex::build_system_proxy_http_client()
-                .get(&search_url)
-                .header("User-Agent", UA)
-                .timeout(std::time::Duration::from_secs(6))
-                .send()
-                .await
-                .ok()?,
-        };
-        if !res.status().is_success() {
-            return None;
-        }
-        let html = res.text().await.ok()?;
-        static RE_META: OnceLock<Regex> = OnceLock::new();
-        static RE_DUR: OnceLock<Regex> = OnceLock::new();
-        let meta_re = RE_META.get_or_init(|| Regex::new(r#"data-musmeta='([^']+)'"#).unwrap());
-        let dur_re = RE_DUR
-            .get_or_init(|| Regex::new(r#"<div class="track__fulltime">([0-9:]+)</div>"#).unwrap());
-
-        for item in html.split("<li class=\"tracks__item").skip(1) {
-            let Some(meta_cap) = meta_re.captures(item) else {
+        let queries = build_search_queries(artist, title);
+        for raw_q in queries {
+            let q = urlencoding::encode(&raw_q);
+            let search_url = format!("https://rus.hitmotop.com/search?q={q}");
+            let Some(html) = self.fetch_html(&search_url).await else {
                 continue;
             };
-            let Ok(meta) = serde_json::from_str::<serde_json::Value>(&meta_cap[1]) else {
-                continue;
-            };
-            let Some(raw_url) = meta.get("url").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let cand_artist = meta.get("artist").and_then(|v| v.as_str()).unwrap_or("");
-            let cand_title = meta.get("title").and_then(|v| v.as_str()).unwrap_or("");
-            if !matches_track(cand_artist, cand_title, artist, title) {
-                continue;
+            if let Some(found) = pick_best_hitmotop_match(&html, artist, title, target_duration_ms)
+            {
+                return Some(found);
             }
-            if let (Some(target_ms), Some(dur_cap)) = (target_duration_ms, dur_re.captures(item)) {
-                if let Some(dur_ms) = parse_duration_str(&dur_cap[1]) {
-                    if dur_ms.abs_diff(target_ms) > 15_000 {
-                        continue;
-                    }
-                }
-            }
-            let full_url = if raw_url.starts_with('/') {
-                format!("https://rus.hitmotop.com{raw_url}")
-            } else {
-                raw_url.to_string()
-            };
-            return Some(full_url);
         }
         None
     }
+}
+
+fn unescape_html_attr(raw: &str) -> String {
+    raw.replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn strip_title_noise(title: &str) -> String {
+    static RE_PARENS: OnceLock<Regex> = OnceLock::new();
+    static RE_SPACE: OnceLock<Regex> = OnceLock::new();
+    let parens = RE_PARENS.get_or_init(|| {
+        Regex::new(r"(?i)\s*[\(\[](?:feat\.?|ft\.?|prod\.?|explicit|clean|remaster(?:ed)?|radio edit|version|из .*?)[^\)\]]*[\)\]]").unwrap()
+    });
+    let spaces = RE_SPACE.get_or_init(|| Regex::new(r"\s{2,}").unwrap());
+    let cleaned = parens.replace_all(title, " ");
+    spaces.replace_all(&cleaned, " ").trim().to_string()
+}
+
+fn primary_artist(artist: &str) -> String {
+    artist
+        .split([',', '&', ';'])
+        .next()
+        .unwrap_or(artist)
+        .trim()
+        .to_string()
+}
+
+fn build_search_queries(artist: &str, title: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let clean_t = strip_title_noise(title);
+    let prim_a = primary_artist(artist);
+    let candidates = [
+        format!("{prim_a} {clean_t}"),
+        format!("{artist} {title}"),
+        format!("{prim_a} {}", clean_t.split(['/', ':']).next().unwrap_or(&clean_t).trim()),
+    ];
+    for cand in candidates {
+        let trimmed = cand.trim().to_string();
+        if !trimmed.is_empty() && !out.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&trimmed)) {
+            out.push(trimmed);
+        }
+    }
+    out
+}
+
+fn pick_best_hitmotop_match(
+    html: &str,
+    artist: &str,
+    title: &str,
+    target_duration_ms: Option<u64>,
+) -> Option<String> {
+    static RE_META: OnceLock<Regex> = OnceLock::new();
+    static RE_DUR: OnceLock<Regex> = OnceLock::new();
+    let meta_re = RE_META.get_or_init(|| Regex::new(r#"data-musmeta='([^']+)'"#).unwrap());
+    let dur_re = RE_DUR
+        .get_or_init(|| Regex::new(r#"<div class="track__fulltime">([0-9:]+)</div>"#).unwrap());
+
+    let mut best: Option<(i64, String)> = None;
+    let clean_target_t = clean_str(&strip_title_noise(title));
+
+    for item in html.split("<li class=\"tracks__item").skip(1) {
+        let Some(meta_cap) = meta_re.captures(item) else {
+            continue;
+        };
+        let unescaped = unescape_html_attr(&meta_cap[1]);
+        let Ok(meta) = serde_json::from_str::<serde_json::Value>(&unescaped) else {
+            continue;
+        };
+        let Some(raw_url) = meta.get("url").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let cand_artist = meta.get("artist").and_then(|v| v.as_str()).unwrap_or("");
+        let cand_title = meta.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        if !matches_track(cand_artist, cand_title, artist, title) {
+            continue;
+        }
+
+        let mut score: i64 = 100;
+        let clean_cand_t = clean_str(&strip_title_noise(cand_title));
+        if clean_cand_t == clean_target_t {
+            score += 40;
+        }
+        if clean_str(cand_artist) == clean_str(&primary_artist(artist)) {
+            score += 20;
+        }
+        if let (Some(target_ms), Some(dur_cap)) = (target_duration_ms, dur_re.captures(item)) {
+            if let Some(dur_ms) = parse_duration_str(&dur_cap[1]) {
+                let diff = dur_ms.abs_diff(target_ms);
+                if diff > 30_000 {
+                    continue;
+                }
+                if diff <= 5_000 {
+                    score += 35;
+                } else if diff <= 12_000 {
+                    score += 15;
+                } else {
+                    score -= 10;
+                }
+            }
+        }
+
+        let full_url = if raw_url.starts_with('/') {
+            format!("https://rus.hitmotop.com{raw_url}")
+        } else {
+            raw_url.to_string()
+        };
+
+        if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+            best = Some((score, full_url));
+        }
+    }
+
+    best.map(|(_, url)| url)
 }
 
 fn clean_str(s: &str) -> String {
@@ -254,16 +370,16 @@ fn clean_str(s: &str) -> String {
 
 fn matches_track(cand_artist: &str, cand_title: &str, target_artist: &str, target_title: &str) -> bool {
     let c_a = clean_str(cand_artist);
-    let c_t = clean_str(cand_title);
+    let c_t = clean_str(&strip_title_noise(cand_title));
     let t_a = clean_str(target_artist);
-    let t_t = clean_str(target_title);
+    let t_t = clean_str(&strip_title_noise(target_title));
     let title_match = !c_t.is_empty() && !t_t.is_empty() && (c_t.contains(&t_t) || t_t.contains(&c_t));
     let artist_match = c_a.is_empty()
         || t_a.is_empty()
         || c_a.contains(&t_a)
         || t_a.contains(&c_a)
         || target_artist
-            .split([',', '&'])
+            .split([',', '&', ';'])
             .map(clean_str)
             .any(|part| !part.is_empty() && c_a.contains(&part));
     title_match && artist_match
@@ -275,5 +391,33 @@ fn parse_duration_str(s: &str) -> Option<u64> {
         [m, s] => Some((m * 60 + s) * 1000),
         [h, m, s] => Some((h * 3600 + m * 60 + s) * 1000),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_feat_and_explicit_noise_in_queries() {
+        let queries = build_search_queries("Артист 1, Артист 2", "Трек (feat. Гость) [Explicit]");
+        assert_eq!(queries[0], "Артист 1 Трек");
+        assert!(queries.iter().any(|q| q == "Артист 1, Артист 2 Трек (feat. Гость) [Explicit]"));
+    }
+
+    #[test]
+    fn unescapes_html_entities_and_picks_closest_duration() {
+        let html = r#"
+<li class="tracks__item track">
+  <div data-musmeta='{"artist":"Tom &amp; Jerry","title":"Song (feat. Bob)","url":"/get/music/wrong.mp3"}'></div>
+  <div class="track__fulltime">4:30</div>
+</li>
+<li class="tracks__item track">
+  <div data-musmeta='{"artist":"Tom &amp; Jerry","title":"Song","url":"/get/music/exact.mp3"}'></div>
+  <div class="track__fulltime">3:02</div>
+</li>
+"#;
+        let url = pick_best_hitmotop_match(html, "Tom & Jerry", "Song (Explicit)", Some(180_000));
+        assert_eq!(url.as_deref(), Some("https://rus.hitmotop.com/get/music/exact.mp3"));
     }
 }
