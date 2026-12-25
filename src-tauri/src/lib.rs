@@ -14,6 +14,7 @@ mod stats;
 mod storage;
 mod sync;
 mod tray;
+mod vibrancy;
 mod types;
 mod update;
 mod update_overlay;
@@ -1676,6 +1677,23 @@ fn animate_window_rect(
     gen: u64,
     duration_ms: u64,
 ) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = (from, gen, duration_ms);
+        let x = to.x.round() as i32;
+        let y = to.y.round() as i32;
+        let w = to.w.round().max(1.0) as u32;
+        let h = to.h.round().max(1.0) as u32;
+        let _ = app.run_on_main_thread(move || {
+            let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
+            let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize {
+                width: w,
+                height: h,
+            }));
+        });
+        return;
+    }
+    #[cfg(not(target_os = "windows"))]
     std::thread::spawn(move || {
         let steps = 28u32;
         let step_dur = std::time::Duration::from_millis(duration_ms / steps as u64);
@@ -2465,6 +2483,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_platform,
+            vibrancy::set_sidebar_vibrancy,
             auth_restore,
             auth_login,
             auth_submit_token,

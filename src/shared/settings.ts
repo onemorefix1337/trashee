@@ -6,6 +6,7 @@ export type MotionLevel = 'full' | 'reduced' | 'off'
 export type VisualizerStyle = 'bars' | 'wave' | 'radial' | 'minimal'
 export type GlassStyle = 'soft' | 'crystal' | 'solid'
 export type AmbientTheme = 'stage' | 'vinyl' | 'cassette' | 'clock'
+export type SidebarDock = 'left' | 'right' | 'top' | 'bottom'
 
 export interface Settings {
   quality: Quality
@@ -14,6 +15,8 @@ export interface Settings {
   /** Tint the interface with the colors of the cover. */
   dynamicColors: boolean
   sidebarCollapsed: boolean
+  sidebarDock: SidebarDock
+  sidebarDetached: boolean
   /** Closing the window hides it and keeps playing; null means the default of the platform. */
   closeToTray: boolean | null
   /** Show what is playing as the user's Discord status. */
@@ -77,6 +80,8 @@ export const DEFAULT_SETTINGS: Settings = {
   visualizer: true,
   dynamicColors: true,
   sidebarCollapsed: false,
+  sidebarDock: 'left',
+  sidebarDetached: true,
   closeToTray: null,
   discord: false,
   voice: false,
@@ -118,6 +123,7 @@ const STRICTNESS: SpeakerStrictness[] = ['soft', 'normal', 'strict']
 const VIS_STYLES: VisualizerStyle[] = ['bars', 'wave', 'radial', 'minimal']
 const GLASS_STYLES: GlassStyle[] = ['soft', 'crystal', 'solid']
 const AMBIENT_THEMES: AmbientTheme[] = ['stage', 'vinyl', 'cassette', 'clock']
+const SIDEBAR_DOCKS: SidebarDock[] = ['left', 'right', 'top', 'bottom']
 const SOUNDSCAPES = ['off', 'pad', 'rain', 'vinyl', 'cassette'] as const
 const WHISPER_TIERS: WhisperTier[] = ['lite', 'balanced', 'ultra']
 const WHISPER_LANGS: WhisperLanguage[] = ['auto', 'ru', 'en']
@@ -150,6 +156,10 @@ export function sanitizeSettings(raw: unknown): Settings {
     visualizer: bool('visualizer', DEFAULT_SETTINGS.visualizer),
     dynamicColors: bool('dynamicColors', DEFAULT_SETTINGS.dynamicColors),
     sidebarCollapsed: bool('sidebarCollapsed', DEFAULT_SETTINGS.sidebarCollapsed),
+    sidebarDock: SIDEBAR_DOCKS.includes(input.sidebarDock as SidebarDock)
+      ? (input.sidebarDock as SidebarDock)
+      : DEFAULT_SETTINGS.sidebarDock,
+    sidebarDetached: bool('sidebarDetached', DEFAULT_SETTINGS.sidebarDetached),
     closeToTray: typeof input.closeToTray === 'boolean' ? input.closeToTray : null,
     discord: bool('discord', DEFAULT_SETTINGS.discord),
     voice: bool('voice', DEFAULT_SETTINGS.voice),

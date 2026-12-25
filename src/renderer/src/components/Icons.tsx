@@ -96,6 +96,11 @@ export const WaveIcon = (p: IconProps): JSX.Element => (
     <path d="M2 12c2-5 4-5 6 0s4 5 6 0 4-5 6 0M2 17c2-4 4-4 6 0s4 4 6 0 4-4 6 0" />
   </Svg>
 )
+export const SoundStatsIcon = (p: IconProps): JSX.Element => (
+  <Svg {...p}>
+    <path d="M4.5 18.5v-4.5M9.5 18.5v-9M14.5 18.5v-6.5M19.5 18.5v-13" />
+  </Svg>
+)
 export const VolumeIcon = (p: IconProps): JSX.Element => (
   <Svg {...p}>
     <path d="M11 5 6 9H3v6h3l5 4V5ZM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
@@ -191,5 +196,20 @@ export const MonitorScreenIcon = (p: IconProps): JSX.Element => (
   <Svg {...p}>
     <path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5A2.5 2.5 0 0 1 17.5 20H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15" />
     <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+  </Svg>
+)
+export const MagnetDockIcon = ({ detached, ...p }: IconProps & { detached?: boolean }): JSX.Element => (
+  <Svg {...p}>
+    {detached ? (
+      <>
+        <rect x="3" y="5" width="4.5" height="14" rx="1.6" />
+        <rect x="10.5" y="5" width="10.5" height="14" rx="2" />
+      </>
+    ) : (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2.4" />
+        <path d="M9 5v14" />
+      </>
+    )}
   </Svg>
 )

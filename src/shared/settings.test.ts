@@ -28,6 +28,8 @@ test('valid settings survive a round trip', () => {
     visualizer: false,
     dynamicColors: false,
     sidebarCollapsed: true,
+    sidebarDock: 'bottom',
+    sidebarDetached: false,
     closeToTray: false,
     discord: true,
     voice: true,

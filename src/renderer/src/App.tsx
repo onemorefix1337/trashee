@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import { isRichBlurAllowed, useRichBlur } from './lib/motion'
 import { AnimatePresence, MotionConfig, motion, useAnimationControls } from 'motion/react'
 import type { Account, Restore } from '../../shared/types'
 import { artistNames, coverUrl, dominantColor, publicCoverUrl, type Rgb } from './lib/cover'
@@ -70,7 +71,7 @@ const UpdateDialog = lazy(() => import('./components/UpdateDialog'))
 const SEEK_STEP = 5
 const SYNC_REFRESH_MS = 15_000
 const NEUTRAL: Rgb = [255, 255, 255]
-const SIDEBAR_WIDTH = { open: '264px', collapsed: '68px' }
+const SIDEBAR_WIDTH = { open: '256px', collapsed: '76px' }
 
 function resetShellStyles(shell: HTMLElement | null): void {
   if (!shell) return
@@ -109,6 +110,22 @@ function useAccent(): void {
 }
 
 /** Pushes settings to the places that act on them: the main process, the player and the document. */
+const hideSidebarVibrancy = (): void => {
+  if (typeof window === 'undefined' || window.api.platform !== 'darwin') return
+  void import('@tauri-apps/api/core')
+    .then(({ invoke }) =>
+      invoke('set_sidebar_vibrancy', {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        radius: 18,
+        visible: false
+      })
+    )
+    .catch(() => {})
+}
+
 function useSettingsEffects(): void {
   const quality = useSettings((s) => s.quality)
   const motionLevel = useSettings((s) => s.motion)
@@ -121,6 +138,7 @@ function useSettingsEffects(): void {
   }, [quality])
   useEffect(() => {
     document.documentElement.dataset.motion = motionLevel
+    document.documentElement.dataset.richBlur = isRichBlurAllowed(motionLevel) ? 'true' : 'false'
   }, [motionLevel])
   useEffect(() => {
     const syncVisibility = (): void => {
@@ -328,6 +346,7 @@ export default function App(): JSX.Element {
   const [minIntroDone, setMinIntroDone] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const frameControls = useAnimationControls()
+  const richBlur = useRichBlur()
   const actionStartRef = useRef(0)
   const minimizeDoneRef = useRef(false)
   const windowActionRef = useRef<'idle' | WindowTransitionMode>('idle')
@@ -341,10 +360,10 @@ export default function App(): JSX.Element {
       opacity: 1,
       scale: 1,
       y: 0,
-      filter: 'blur(0px)',
+      ...(richBlur ? { filter: 'blur(0px)' } : {}),
       transition: { duration: 0.42, ease: [0.16, 1, 0.3, 1] }
     })
-  }, [frameControls])
+  }, [frameControls, richBlur])
 
   useEffect(() => {
     if (!isTauri) return
@@ -358,16 +377,22 @@ export default function App(): JSX.Element {
           listen<void>('window:ensure-visible', () => {
             if (cancelled) return
             frameControls.stop()
-            frameControls.set({ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' })
+            frameControls.set({
+              opacity: 1,
+              scale: 1,
+              y: 0,
+              ...(richBlur ? { filter: 'blur(0px)' } : {})
+            })
           }),
           listen<void>('update:prepare-dissolve', () => {
             if (cancelled) return
+            hideSidebarVibrancy()
             frameControls.stop()
             void frameControls.start({
               opacity: 0,
               scale: 0.9,
               y: -18,
-              filter: 'blur(10px)',
+              ...(richBlur ? { filter: 'blur(10px)' } : {}),
               transition: { duration: 0.42, ease: [0.4, 0, 0.2, 1] }
             })
           }),
@@ -375,12 +400,17 @@ export default function App(): JSX.Element {
             if (cancelled) return
             const raw = ev.payload ?? ''
             frameControls.stop()
-            frameControls.set({ opacity: 0, scale: 0.88, y: -16, filter: 'blur(10px)' })
+            frameControls.set({
+              opacity: 0,
+              scale: 0.88,
+              y: -16,
+              ...(richBlur ? { filter: 'blur(10px)' } : {})
+            })
             void frameControls.start({
               opacity: 1,
               scale: 1,
               y: 0,
-              filter: 'blur(0px)',
+              ...(richBlur ? { filter: 'blur(0px)' } : {}),
               transition: { duration: 0.58, ease: [0.16, 1, 0.3, 1] }
             })
             if (raw) {
@@ -426,7 +456,7 @@ export default function App(): JSX.Element {
       offDissolve?.()
       offBloom?.()
     }
-  }, [frameControls])
+  }, [frameControls, richBlur])
 
   useEffect(() => {
     if (!isTauri) return
@@ -452,12 +482,17 @@ export default function App(): JSX.Element {
       minimizeDoneRef.current = false
       resetShellStyles(shellRef.current)
       setWindowAction('idle')
-      frameControls.set({ opacity: 0, scale: 0.94, y: 24, filter: 'blur(8px)' })
+      frameControls.set({
+        opacity: 0,
+        scale: 0.94,
+        y: 24,
+        ...(richBlur ? { filter: 'blur(8px)' } : {})
+      })
       void frameControls.start({
         opacity: 1,
         scale: 1,
         y: 0,
-        filter: 'blur(0px)',
+        ...(richBlur ? { filter: 'blur(0px)' } : {}),
         transition: { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
       })
     }
@@ -467,7 +502,7 @@ export default function App(): JSX.Element {
       window.removeEventListener('focus', restore)
       document.removeEventListener('visibilitychange', restore)
     }
-  }, [frameControls])
+  }, [frameControls, richBlur])
 
   const startWindowAction = (nextAction: WindowTransitionMode): void => {
     if (windowActionRef.current !== 'idle') return
@@ -490,6 +525,8 @@ export default function App(): JSX.Element {
       })
   }
   const collapsed = useSettings((s) => s.sidebarCollapsed)
+  const sidebarDock = useSettings((s) => s.sidebarDock)
+  const sidebarDetached = useSettings((s) => s.sidebarDetached)
   const visualizer = useSettings((s) => s.visualizer)
   const motionLevel = useSettings((s) => s.motion)
   const glassStyle = useSettings((s) => s.glassStyle)
@@ -697,7 +734,7 @@ export default function App(): JSX.Element {
       <motion.div
         key="login"
         className="fill"
-        exit={{ opacity: 0, scale: 1.04, filter: 'blur(10px)' }}
+        exit={richBlur ? { opacity: 0, scale: 1.04, filter: 'blur(10px)' } : { opacity: 0, scale: 1.04 }}
         transition={{ duration: 0.35 }}
       >
         <Suspense fallback={<div className="fill" />}>
@@ -725,14 +762,21 @@ export default function App(): JSX.Element {
     screen = (
       <motion.div
         key="app"
-        className="app"
+        className={`app dock-${sidebarDock}${sidebarDetached ? ' detached' : ' attached'}`}
         style={{ ['--rail' as string]: collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.open }}
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }}
       >
-        <Ambient />
-        <div className="titlebar" data-tauri-drag-region>
+        <Sidebar
+          account={account}
+          onLogout={() => void logout()}
+          vibrancyEnabled={!isBooting && !showBootSplash && windowAction === 'idle'}
+        />
+
+        <div className="main-panel">
+          <Ambient />
+          <div className="titlebar" data-tauri-drag-region>
           <BackButton />
           {isTauri && (
             <div className="titlebar-right">
@@ -754,6 +798,7 @@ export default function App(): JSX.Element {
                     ch('--ag', 132),
                     ch('--ab', 112)
                   ]
+                  hideSidebarVibrancy()
                   void import('@tauri-apps/api/core')
                     .then(({ invoke }) =>
                       invoke('transition_to_fullscreen', { accent, target: 'ambient' })
@@ -777,6 +822,7 @@ export default function App(): JSX.Element {
                     ch('--ag', 132),
                     ch('--ab', 112)
                   ]
+                  hideSidebarVibrancy()
                   void import('@tauri-apps/api/core')
                     .then(({ invoke }) => invoke('transition_to_fullscreen', { accent }))
                     .catch(() => void rustHud.openFromMain())
@@ -796,8 +842,6 @@ export default function App(): JSX.Element {
             </div>
           )}
         </div>
-
-        <Sidebar account={account} onLogout={() => void logout()} />
 
         <AnimatePresence>
           {route.page === 'player' && track && visualizer && (
@@ -819,9 +863,9 @@ export default function App(): JSX.Element {
             <motion.div
               key={routeKey(route)}
               className="page-frame"
-              initial={{ opacity: 0, y: 20, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -14, filter: 'blur(6px)' }}
+              initial={richBlur ? { opacity: 0, y: 20, filter: 'blur(8px)' } : { opacity: 0, y: 20 }}
+              animate={richBlur ? { opacity: 1, y: 0, filter: 'blur(0px)' } : { opacity: 1, y: 0 }}
+              exit={richBlur ? { opacity: 0, y: -14, filter: 'blur(6px)' } : { opacity: 0, y: -14 }}
               transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
             >
               <PageErrorBoundary routeKeyStr={routeKey(route)}>
@@ -833,29 +877,40 @@ export default function App(): JSX.Element {
           </AnimatePresence>
         </main>
 
-        <ToastHost />
+          <ToastHost />
 
-        <AnimatePresence>
-          {route.page !== 'player' && track && (
-            <MiniBar key="mini" onOpen={() => navigate({ page: 'player' })} />
-          )}
-        </AnimatePresence>
+          <AnimatePresence>
+            {route.page !== 'player' && track && (
+              <MiniBar key="mini" onOpen={() => navigate({ page: 'player' })} />
+            )}
+          </AnimatePresence>
+        </div>
       </motion.div>
     )
   }
 
   const showFloatingControls = isTauri && uiMode !== 'hud' && (!account || offline)
+  const hasFloatingSidebar = Boolean(
+    account && !offline && uiMode !== 'hud' && !showBootSplash && sidebarDetached
+  )
+  const hasDockedSidebar = Boolean(
+    account && !offline && uiMode !== 'hud' && !showBootSplash && !sidebarDetached
+  )
 
   return (
     <MotionConfig reducedMotion={motionLevel === 'full' ? 'user' : 'always'}>
       <motion.div
         className="window-frame"
-        initial={{ opacity: 0, scale: 0.95, y: 14, filter: 'blur(8px)' }}
+        initial={
+          richBlur
+            ? { opacity: 0, scale: 0.95, y: 14, filter: 'blur(8px)' }
+            : { opacity: 0, scale: 0.95, y: 14 }
+        }
         animate={frameControls}
       >
         <div
           ref={shellRef}
-          className={`window-shell${maximized ? ' maximized' : ''}${isBooting ? ' boot-animating' : ''}${showBootSplash ? ' boot-compact' : ''}`}
+          className={`window-shell${maximized ? ' maximized' : ''}${hasFloatingSidebar ? ' floating-sidebar' : ''}${hasDockedSidebar ? ' docked-sidebar' : ''}${isBooting ? ' boot-animating' : ''}${showBootSplash ? ' boot-compact' : ''}`}
         >
           <div
             className={`boot-stage${isBooting ? ' is-booting' : ''}${showBootSplash ? ' is-hidden' : ''}`}

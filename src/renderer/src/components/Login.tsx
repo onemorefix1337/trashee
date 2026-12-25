@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Account, DeviceCode } from '../../../shared/types'
 import { formatTime } from '../lib/cover'
+import { useRichBlur } from '../lib/motion'
 import { isTauri, rustAuth } from '../lib/tauri-bridge'
 import Logo from './Logo'
 
 const WORDMARK = 'trashee'
 
 export default function Login({ onDone }: { onDone: (account: Account) => void }): JSX.Element {
+  const richBlur = useRichBlur()
   const [code, setCode] = useState<DeviceCode | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -119,8 +121,8 @@ export default function Login({ onDone }: { onDone: (account: Account) => void }
           <motion.span
             key={i}
             aria-hidden="true"
-            initial={{ y: 50, opacity: 0, filter: 'blur(12px)' }}
-            animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }}
+            initial={richBlur ? { y: 50, opacity: 0, filter: 'blur(12px)' } : { y: 50, opacity: 0 }}
+            animate={richBlur ? { y: 0, opacity: 1, filter: 'blur(0px)' } : { y: 0, opacity: 1 }}
             transition={{ delay: 0.06 * i, type: 'spring', stiffness: 130, damping: 13 }}
           >
             {letter}

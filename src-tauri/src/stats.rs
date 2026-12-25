@@ -94,7 +94,19 @@ impl StatsManager {
         };
         let snapshot = {
             let mut g = self.events.write().unwrap();
-            g.push(ev);
+            // Deduplicate multi-window (main + HUD) or rapid re-records of the same track within 20s.
+            if let Some(last) = g.last_mut() {
+                if last.track.id == ev.track.id && now_ms.saturating_sub(last.timestamp_ms) < 20_000
+                {
+                    last.played_sec = last.played_sec.max(ev.played_sec);
+                    last.skipped = last.skipped && ev.skipped;
+                    last.timestamp_ms = now_ms;
+                } else {
+                    g.push(ev);
+                }
+            } else {
+                g.push(ev);
+            }
             if g.len() > MAX_EVENTS {
                 let extra = g.len() - MAX_EVENTS;
                 g.drain(0..extra);
@@ -128,8 +140,14 @@ impl StatsManager {
                     continue;
                 }
             }
-            if recent.len() < 40 {
-                recent.push(ev.clone());
+            if recent.len() < 40 && ev.played_sec >= 3.0 {
+                let dup_prev = recent.last().is_some_and(|prev: &ListenEvent| {
+                    prev.track.id == ev.track.id
+                        && prev.timestamp_ms.saturating_sub(ev.timestamp_ms) < 20_000
+                });
+                if !dup_prev {
+                    recent.push(ev.clone());
+                }
             }
             total_sec += ev.played_sec;
             if ev.skipped {

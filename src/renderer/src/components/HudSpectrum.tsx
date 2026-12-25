@@ -1,5 +1,6 @@
 import { useEffect, useRef, type JSX } from 'react'
 import { rustAudio } from '../lib/tauri-bridge'
+import { createBarsWebGL } from '../lib/webgl-vis'
 import { usePlayer } from '../store/player'
 import { useSettings } from '../store/settings'
 import type { Rgb } from '../lib/cover'
@@ -56,8 +57,10 @@ export default function HudSpectrum({
 
   useEffect(() => {
     const el = canvasRef.current
-    const ctx = el?.getContext('2d')
-    if (!el || !ctx) return
+    if (!el) return
+    const glVis = createBarsWebGL(el, BANDS)
+    const ctx = glVis ? null : el.getContext('2d')
+    if (!glVis && !ctx) return
 
     let width = 0
     let height = 0
@@ -86,6 +89,7 @@ export default function HudSpectrum({
       const key = `${width}:${r},${g},${b}:${variant}`
       if (key === gradKey || width <= 4) return
       gradKey = key
+      if (!ctx) return
       gradPrimary = ctx.createLinearGradient(0, 0, width, 0)
       gradPrimary.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`)
       gradPrimary.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${variant === 'dock' ? 0.26 : 0.22})`)
@@ -103,9 +107,15 @@ export default function HudSpectrum({
       const rect = el.getBoundingClientRect()
       width = rect.width
       height = rect.height
-      el.width = Math.max(1, Math.round(width * dpr))
-      el.height = Math.max(1, Math.round(height * dpr))
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const pw = Math.max(1, Math.round(width * dpr))
+      const ph = Math.max(1, Math.round(height * dpr))
+      if (glVis) {
+        glVis.resize(pw, ph)
+      } else if (ctx) {
+        el.width = pw
+        el.height = ph
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      }
       for (let p = 0; p < CURVE_POINTS; p++) {
         xs[p] = (p / (CURVE_POINTS - 1)) * width
       }
@@ -117,6 +127,7 @@ export default function HudSpectrum({
     ro.observe(el)
 
     const traceCurve = (ys: Float32Array): void => {
+      if (!ctx) return
       ctx.moveTo(xs[0], ys[0])
       for (let i = 0; i < CURVE_POINTS - 1; i++) {
         const mx = (xs[i] + xs[i + 1]) * 0.5
@@ -134,6 +145,7 @@ export default function HudSpectrum({
       coreColor: string,
       coreWidth: number
     ): void => {
+      if (!ctx) return
       ctx.beginPath()
       ctx.moveTo(0, baseY)
       traceCurve(ys)
@@ -175,12 +187,25 @@ export default function HudSpectrum({
       }
 
       if (energy <= 0.004 && stale) {
-        ctx.clearRect(0, 0, width, height)
+        if (glVis) {
+          glVis.render(levels.fill(0), accentRef.current, 0)
+        } else if (ctx) {
+          ctx.clearRect(0, 0, width, height)
+        }
         raf = 0
         return
       }
 
       smoothSpatial(blurred)
+      if (glVis) {
+        const curStyle = styleRef.current
+        const modeInt =
+          curStyle === 'wave' ? 1 : curStyle === 'radial' ? 2 : curStyle === 'minimal' ? 3 : 0
+        glVis.render(blurred, accentRef.current, modeInt)
+        raf = requestAnimationFrame(tick)
+        return
+      }
+      if (!ctx) return
       ctx.clearRect(0, 0, width, height)
 
       if (width > 4 && height > 4) {
@@ -286,6 +311,7 @@ export default function HudSpectrum({
       if (raf !== 0) cancelAnimationFrame(raf)
       unsub()
       ro.disconnect()
+      glVis?.dispose()
     }
   }, [variant])
 

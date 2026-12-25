@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX, type MouseEvent } from 'react'
 import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react'
 import type { Track } from '../../../shared/types'
 import { artistNames, coverUrl, formatTime } from '../lib/cover'
+import { useRichBlur } from '../lib/motion'
 import { isTauri, rustStats, type ResumeState } from '../lib/tauri-bridge'
 import { openCollection, openSimilar } from '../store/nav'
 import { openPlaylistPicker } from '../store/picker'
@@ -60,6 +61,7 @@ const PANEL_OPTIONS: { value: Panel; label: string }[] = [
 
 /** Cover with 3D tilt following the pointer, a spring "breathing" with play/pause and a blur-in on track change. */
 function Cover({ track, playing }: { track: Track; playing: boolean }): JSX.Element {
+  const richBlur = useRichBlur()
   const tiltX = useSpring(useMotionValue(0), TILT_SPRING)
   const tiltY = useSpring(useMotionValue(0), TILT_SPRING)
   const src = coverUrl(track, '600x600')
@@ -88,8 +90,12 @@ function Cover({ track, playing }: { track: Track; playing: boolean }): JSX.Elem
               key={track.id}
               src={src}
               alt=""
-              initial={{ opacity: 0, scale: 1.18, filter: 'blur(20px)' }}
-              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+              initial={
+                richBlur
+                  ? { opacity: 0, scale: 1.18, filter: 'blur(20px)' }
+                  : { opacity: 0, scale: 1.14 }
+              }
+              animate={richBlur ? { opacity: 1, scale: 1, filter: 'blur(0px)' } : { opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ duration: 0.65, ease: [0.2, 0.8, 0.2, 1] }}
             />
@@ -109,6 +115,7 @@ const iconButton = {
 }
 
 export default function PlayerPage(): JSX.Element {
+  const richBlur = useRichBlur()
   const [panel, setPanel] = useState<Panel>('queue')
   const queueSection = useRef<HTMLElement>(null)
   const scrollToLyrics = useRef(false)
@@ -220,9 +227,9 @@ export default function PlayerPage(): JSX.Element {
             <motion.div
               key={track.id}
               className="heading"
-              initial={{ opacity: 0, y: 16, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -12, filter: 'blur(6px)' }}
+              initial={richBlur ? { opacity: 0, y: 16, filter: 'blur(8px)' } : { opacity: 0, y: 16 }}
+              animate={richBlur ? { opacity: 1, y: 0, filter: 'blur(0px)' } : { opacity: 1, y: 0 }}
+              exit={richBlur ? { opacity: 0, y: -12, filter: 'blur(6px)' } : { opacity: 0, y: -12 }}
               transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
             >
               <div className="player-badges">

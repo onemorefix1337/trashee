@@ -1,9 +1,9 @@
 {
   "name": "trashee",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Неофициальный кроссплатформенный клиент Яндекс Музыки",
   "author": "trashee",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",

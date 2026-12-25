@@ -259,11 +259,13 @@ where
             return 1.0;
         }
         let fade_frames = (cf * 0.5 * self.sample_rate as f32).max(1.0);
-        let fade_in = (self.frames_emitted as f32 / fade_frames).clamp(0.0, 1.0);
+        let t_in = (self.frames_emitted as f32 / fade_frames).clamp(0.0, 1.0);
+        let fade_in = (t_in * std::f32::consts::FRAC_PI_2).sin();
         let fade_out = match self.total_frames {
             Some(total) if total > (fade_frames as u64 * 2) => {
                 let rem = total.saturating_sub(self.frames_emitted) as f32;
-                (rem / fade_frames).clamp(0.0, 1.0)
+                let t_out = (rem / fade_frames).clamp(0.0, 1.0);
+                (t_out * std::f32::consts::FRAC_PI_2).sin()
             }
             _ => 1.0,
         };
@@ -644,16 +646,40 @@ impl NativeAudioEngine {
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
 
-                // Periodic position & completion check (~250ms)
-                if has_active_track && last_tick.elapsed() >= Duration::from_millis(250) {
+                // Periodic position & low-latency gapless/crossfade completion check
+                let poll_interval = {
+                    let st = t_state.read().ok();
+                    let rem = st
+                        .as_ref()
+                        .map(|s| s.duration - s.position)
+                        .unwrap_or(99.0);
+                    if rem <= 1.5 {
+                        Duration::from_millis(40)
+                    } else {
+                        Duration::from_millis(250)
+                    }
+                };
+                if has_active_track && last_tick.elapsed() >= poll_interval {
                     last_tick = std::time::Instant::now();
                     if let Some(ref s) = sink {
-                        if s.empty() {
+                        let crossfade_sec = t_dsp
+                            .read()
+                            .map(|d| d.settings.crossfade_sec)
+                            .unwrap_or(0.0);
+                        let (dur, cur_pos) = {
+                            let st = t_state.read().unwrap();
+                            (st.duration, s.get_pos().as_secs_f64())
+                        };
+                        let early_trigger = crossfade_sec > 0.2
+                            && !s.is_paused()
+                            && dur > (crossfade_sec as f64 + 2.0)
+                            && cur_pos >= dur - (crossfade_sec as f64 * 0.42);
+                        if s.empty() || early_trigger {
                             has_active_track = false;
                             {
                                 let mut st = t_state.write().unwrap();
                                 st.playing = false;
-                                st.position = st.duration;
+                                st.position = if early_trigger { cur_pos } else { st.duration };
                                 st.ended_seq += 1;
                                 let _ = t_app.emit("player:state", st.clone());
                             }
@@ -663,7 +689,7 @@ impl NativeAudioEngine {
                                 }
                             }
                         } else if !s.is_paused() {
-                            let pos = s.get_pos().as_secs_f64();
+                            let pos = cur_pos;
                             let mut st = t_state.write().unwrap();
                             st.position = pos;
                             let _ = t_app.emit("player:position", pos);

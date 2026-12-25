@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Track } from '../../../shared/types'
-import { artistNames, coverUrl } from '../lib/cover'
+import { artistNames, coverUrl, dominantColor, type Rgb } from '../lib/cover'
 import { playUiSound } from '../lib/ui-sounds'
 import { showToast } from '../store/toast'
 
@@ -37,21 +38,33 @@ export default function QuoteCardDialog({
     const c = canvas.getContext('2d')
     if (!c) return
 
-    const draw = (img?: HTMLImageElement): void => {
+    const draw = (img?: HTMLImageElement, rgb?: Rgb | null): void => {
       c.clearRect(0, 0, w, h)
+      const [ar, ag, ab] = rgb ?? [168, 108, 255]
+      const dark = (f: number): string =>
+        `rgb(${Math.round(ar * f)}, ${Math.round(ag * f)}, ${Math.round(ab * f)})`
       const grad = c.createLinearGradient(0, 0, w, h)
       if (template === 'minimal') {
-        grad.addColorStop(0, '#0d0d11')
-        grad.addColorStop(1, '#191922')
+        grad.addColorStop(0, dark(0.16))
+        grad.addColorStop(0.55, '#0e0e13')
+        grad.addColorStop(1, '#08080b')
       } else if (template === 'vinyl') {
-        grad.addColorStop(0, '#181020')
-        grad.addColorStop(1, '#09090d')
+        grad.addColorStop(0, dark(0.28))
+        grad.addColorStop(0.55, dark(0.12))
+        grad.addColorStop(1, '#07070a')
       } else {
-        grad.addColorStop(0, '#27143e')
-        grad.addColorStop(0.55, '#120d1f')
+        grad.addColorStop(0, dark(0.42))
+        grad.addColorStop(0.55, dark(0.18))
         grad.addColorStop(1, '#08080c')
       }
       c.fillStyle = grad
+      c.fillRect(0, 0, w, h)
+
+      // Subtle adaptive radial bloom behind the cover/text
+      const bloom = c.createRadialGradient(w * 0.28, h * 0.3, 10, w * 0.28, h * 0.3, w * 0.72)
+      bloom.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${template === 'minimal' ? 0.14 : 0.26})`)
+      bloom.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`)
+      c.fillStyle = bloom
       c.fillRect(0, 0, w, h)
 
       const pad = template === 'story' ? 48 : 44
@@ -61,8 +74,8 @@ export default function QuoteCardDialog({
       const cardH = h - pad * 2
 
       c.fillStyle =
-        template === 'glass' ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.03)'
-      c.strokeStyle = 'rgba(255,255,255,0.14)'
+        template === 'glass' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.035)'
+      c.strokeStyle = `rgba(${Math.min(255, ar + 60)}, ${Math.min(255, ag + 60)}, ${Math.min(255, ab + 60)}, 0.22)`
       c.lineWidth = 1.5
       c.beginPath()
       c.roundRect(cardX, cardY, cardW, cardH, 28)
@@ -71,17 +84,47 @@ export default function QuoteCardDialog({
 
       const artSize = template === 'story' ? 110 : 72
       if (template === 'vinyl') {
-        const cx = w - pad - 86
+        const cx = cardX + cardW - 110
         const cy = h / 2
-        c.fillStyle = '#09090c'
+        c.save()
         c.beginPath()
-        c.arc(cx, cy, 98, 0, Math.PI * 2)
+        c.roundRect(cardX, cardY, cardW, cardH, 28)
+        c.clip()
+
+        const discGrad = c.createRadialGradient(cx - 28, cy - 28, 12, cx, cy, 108)
+        discGrad.addColorStop(0, '#2a2635')
+        discGrad.addColorStop(0.55, '#111016')
+        discGrad.addColorStop(1, '#060609')
+        c.fillStyle = discGrad
+        c.beginPath()
+        c.arc(cx, cy, 104, 0, Math.PI * 2)
         c.fill()
-        c.strokeStyle = 'rgba(255,255,255,0.1)'
-        c.lineWidth = 1.2
+
+        c.strokeStyle = 'rgba(255,255,255,0.08)'
+        c.lineWidth = 1
+        for (const r of [88, 76, 64, 52]) {
+          c.beginPath()
+          c.arc(cx, cy, r, 0, Math.PI * 2)
+          c.stroke()
+        }
+
+        c.fillStyle = 'rgba(255,255,255,0.14)'
         c.beginPath()
-        c.arc(cx, cy, 66, 0, Math.PI * 2)
-        c.stroke()
+        c.arc(cx, cy, 34, 0, Math.PI * 2)
+        c.fill()
+        if (img) {
+          c.save()
+          c.beginPath()
+          c.arc(cx, cy, 31, 0, Math.PI * 2)
+          c.clip()
+          c.drawImage(img, cx - 31, cy - 31, 62, 62)
+          c.restore()
+        }
+        c.fillStyle = '#09090d'
+        c.beginPath()
+        c.arc(cx, cy, 7, 0, Math.PI * 2)
+        c.fill()
+        c.restore()
       }
 
       if (img) {
@@ -106,15 +149,18 @@ export default function QuoteCardDialog({
         .map((i) => lines[i])
         .filter(Boolean)
         .join('\n')
-      const quoteLines = wrapText(c, quote || track.title, cardW - 64, template === 'story' ? 36 : 30)
+      const fontSize = template === 'story' ? 36 : 30
+      const lineHeight = template === 'story' ? 48 : 40
+      const maxTextWidth = template === 'vinyl' ? cardW - 260 : cardW - 64
+      const quoteLines = wrapText(c, quote || track.title, maxTextWidth, fontSize).slice(0, 6)
       c.fillStyle = '#ffffff'
-      c.font = `700 ${template === 'story' ? 36 : 30}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`
-      const startY =
-        template === 'story'
-          ? cardY + cardH * 0.46 - (quoteLines.length * 46) / 2
-          : cardY + 148
-      quoteLines.slice(0, 6).forEach((line, idx) => {
-        c.fillText(line, cardX + 32, startY + idx * (template === 'story' ? 48 : 40))
+      c.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`
+      const areaTop = cardY + 32 + artSize + 24
+      const areaBottom = cardY + cardH - 48
+      const blockH = quoteLines.length * lineHeight
+      const startY = areaTop + Math.max(0, (areaBottom - areaTop - blockH) / 2) + fontSize * 0.85
+      quoteLines.forEach((line, idx) => {
+        c.fillText(line, cardX + 32, startY + idx * lineHeight)
       })
 
       c.fillStyle = 'rgba(255,255,255,0.48)'
@@ -125,11 +171,27 @@ export default function QuoteCardDialog({
     draw()
     const url = coverUrl(track, '400x400')
     if (url) {
+      let alive = true
+      let loadedImg: HTMLImageElement | undefined
+      let loadedRgb: Rgb | null = null
       const img = new Image()
       img.crossOrigin = 'anonymous'
-      img.onload = () => draw(img)
+      img.onload = () => {
+        if (!alive) return
+        loadedImg = img
+        draw(loadedImg, loadedRgb)
+      }
       img.src = url
+      void dominantColor(url).then((rgb) => {
+        if (!alive) return
+        loadedRgb = rgb
+        draw(loadedImg, loadedRgb)
+      })
+      return () => {
+        alive = false
+      }
     }
+    return undefined
   }, [open, track, template, picked, lines])
 
   const savePng = (): void => {
@@ -169,11 +231,13 @@ export default function QuoteCardDialog({
     })
   }
 
-  return (
+  if (typeof document === 'undefined') return <></>
+
+  return createPortal(
     <AnimatePresence>
       {open && track && (
         <motion.div
-          className="cmdk-backdrop"
+          className="cmdk-backdrop quote-backdrop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -236,7 +300,8 @@ export default function QuoteCardDialog({
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   )
 }
 

@@ -253,7 +253,7 @@ function LevelMeter({ level, threshold }: { level: number; threshold: number }):
     <div className="voice-meter" aria-hidden="true">
       <div
         className={`voice-meter-fill${level >= threshold ? ' over' : ''}`}
-        style={{ width: `${percent(level)}%` }}
+        style={{ transform: `scaleX(${percent(level) / 100})` }}
       />
       <div className="voice-meter-mark" style={{ left: `${percent(threshold)}%` }} />
     </div>
@@ -686,6 +686,8 @@ export default function SettingsPage({
   const quality = useSettings((s) => s.quality)
   const speed = useSettings((s) => s.speed)
   const motionLevel = useSettings((s) => s.motion)
+  const sidebarDock = useSettings((s) => s.sidebarDock)
+  const sidebarDetached = useSettings((s) => s.sidebarDetached)
   const visualizer = useSettings((s) => s.visualizer)
   const dynamicColors = useSettings((s) => s.dynamicColors)
   const closeToTray = useSettings((s) => s.closeToTray)
@@ -838,6 +840,26 @@ export default function SettingsPage({
             label="Цвета по обложке"
             checked={dynamicColors}
             onChange={(checked) => updateSettings({ dynamicColors: checked })}
+          />
+        </Row>
+        <Row title="Позиция панели" hint="Также можно перетащить за полоску-ручку к любому краю окна.">
+          <Segmented
+            label="Позиция панели"
+            options={[
+              { value: 'left', label: 'Слева' },
+              { value: 'right', label: 'Справа' },
+              { value: 'top', label: 'Сверху' },
+              { value: 'bottom', label: 'Снизу' }
+            ]}
+            value={sidebarDock}
+            onChange={(value) => updateSettings({ sidebarDock: value })}
+          />
+        </Row>
+        <Row title="Парящая панель" hint="Выключите, чтобы примагнитить панель вплотную к окну.">
+          <Switch
+            label="Парящая панель"
+            checked={sidebarDetached}
+            onChange={(checked) => updateSettings({ sidebarDetached: checked })}
           />
         </Row>
         <ExtraVisualAndAudioRows />

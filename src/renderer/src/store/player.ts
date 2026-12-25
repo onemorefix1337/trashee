@@ -860,27 +860,59 @@ export async function restoreResume(overridePosition?: number, fadeInMs?: number
       await resetFadeGain()
       return false
     }
-    const targetPos = overridePosition !== undefined && overridePosition > 0 ? overridePosition : saved.position
-    set({ queue: saved.queue, index: saved.index, position: targetPos, wave: null })
-    if (fadeInMs && fadeInMs > 0) {
-      const { invoke } = await import('@tauri-apps/api/core')
-      await rustAudio.playIndex(saved.index)
+    const safeIndex = Math.min(saved.queue.length - 1, Math.max(0, saved.index))
+    const track = saved.queue[safeIndex]
+    const targetPos =
+      overridePosition !== undefined && overridePosition > 0 ? overridePosition : saved.position
+
+    // Update UI without firing an unawaited duplicate syncQueue race before playIndex.
+    syncingFromRust = true
+    set({
+      queue: saved.queue,
+      index: safeIndex,
+      position: targetPos,
+      duration: track?.durationMs ? track.durationMs / 1000 : state.duration,
+      wave: null,
+      loading: true,
+      error: null
+    })
+    syncingFromRust = false
+
+    // Wait for Rust to receive the full queue BEFORE requesting playIndex (fixes cold-start race on Windows/macOS).
+    await rustAudio.syncQueue({
+      queue: saved.queue,
+      index: safeIndex,
+      shuffle: state.shuffle,
+      repeat: state.repeat,
+      wave: null
+    })
+    if (track) publishMetadata(track)
+    await rustAudio.playIndex(safeIndex)
+
+    const applySeekAndFade = async (): Promise<void> => {
       if (targetPos > 2) {
-        window.setTimeout(() => {
-          void rustAudio.seek(targetPos)
-          void invoke('audio_fade_in', { ms: fadeInMs }).catch(() => {})
-        }, 350)
-      } else {
-        void invoke('audio_fade_in', { ms: fadeInMs }).catch(() => {})
+        // Wait until audio stream is actually loaded & playing (up to 8s on cold network).
+        const start = Date.now()
+        while (Date.now() - start < 8000) {
+          if (state.playing && !state.loading) break
+          if (!state.loading && state.error) break
+          await new Promise((r) => window.setTimeout(r, 120))
+        }
+        if (state.playing) {
+          await rustAudio.seek(targetPos).catch(() => {})
+        }
       }
+      if (fadeInMs && fadeInMs > 0) {
+        const { invoke } = await import('@tauri-apps/api/core')
+        await invoke('audio_fade_in', { ms: fadeInMs }).catch(() => {})
+      }
+    }
+
+    if (fadeInMs && fadeInMs > 0) {
+      void applySeekAndFade()
       return true
     }
-    await rustAudio.playIndex(saved.index)
-    if (targetPos > 2) {
-      window.setTimeout(() => {
-        void rustAudio.seek(targetPos)
-      }, 350)
-    }
+    void applySeekAndFade()
     playUiSound('confirm')
     return true
   } catch {

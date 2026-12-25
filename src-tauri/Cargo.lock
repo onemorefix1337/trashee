@@ -5090,17 +5090,19 @@ dependencies = [
 
 [[package]]
 name = "trashee"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "aes",
  "arboard",
  "base64 0.22.1",
  "chrono",
+ "cocoa",
  "ctr",
  "directories",
  "discord-rich-presence",
  "hex",
  "hmac",
+ "objc",
  "open",
  "rand 0.8.8",
  "regex",

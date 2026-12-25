@@ -90,7 +90,7 @@ html[data-glass='solid'] {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: border-color 0.2s, box-shadow 0.25s, background 0.22s, backdrop-filter 0.22s;
+  transition: border-color 0.2s, box-shadow 0.25s, background 0.22s;
 }
 
 .rack-mod.on {
@@ -289,7 +289,7 @@ html[data-glass='solid'] {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  transition: background 0.22s, border-color 0.22s, backdrop-filter 0.22s;
+  transition: background 0.22s, border-color 0.22s;
 }
 
 .stats-kpi-val {
@@ -421,6 +421,11 @@ html[data-glass='solid'] {
 }
 
 /* ---------- Quote Card Dialog ---------- */
+.quote-backdrop {
+  align-items: center;
+  padding: 24px;
+}
+
 .quote-dialog {
   width: min(860px, 94vw);
   max-height: 86vh;
@@ -639,7 +644,7 @@ html[data-update-overlay='true'] #root {
     0 0 38px -12px rgba(var(--upd-r), var(--upd-g), var(--upd-b), 0.36),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
   opacity: 0;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity;
   transform-origin: center center;
 }
 

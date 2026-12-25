@@ -1,5 +1,6 @@
 import { useId, type JSX } from 'react'
 import { motion } from 'motion/react'
+import { useRichBlur } from '../lib/motion'
 
 const BARS = [
   { x: 0, y: 150, height: 200, delay: 0.14, duration: 1.1 },
@@ -14,6 +15,7 @@ const LETTERS = 'trashee'.split('')
 /** Compact floating splash shown in a small pill window before expanding into the main app. */
 export default function BootSplash(): JSX.Element {
   const gradient = useId()
+  const richBlur = useRichBlur()
 
   return (
     <motion.div
@@ -21,7 +23,7 @@ export default function BootSplash(): JSX.Element {
       className="boot-splash"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 1.08, filter: 'blur(12px)' }}
+      exit={richBlur ? { opacity: 0, scale: 1.08, filter: 'blur(12px)' } : { opacity: 0, scale: 1.08 }}
       transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
     >
       <motion.div
@@ -87,8 +89,8 @@ export default function BootSplash(): JSX.Element {
             <motion.span
               key={idx}
               className="boot-letter"
-              initial={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              initial={richBlur ? { opacity: 0, y: 8, filter: 'blur(6px)' } : { opacity: 0, y: 8 }}
+              animate={richBlur ? { opacity: 1, y: 0, filter: 'blur(0px)' } : { opacity: 1, y: 0 }}
               transition={{
                 duration: 0.38,
                 delay: 0.18 + idx * 0.032,

@@ -12,6 +12,7 @@ import { activeLine, LYRIC_LEAD_SECONDS } from '../../../shared/lrc'
 import type { Account, Lyrics, PlaylistInfo, Track } from '../../../shared/types'
 import { artistNames, coverUrl, dominantColor, formatTime, type Rgb } from '../lib/cover'
 import { cachedLyrics, subscribeLyrics } from '../lib/lyrics'
+import { useRichBlur } from '../lib/motion'
 import { isTauri, rustHud, rustWhisper } from '../lib/tauri-bridge'
 import { WHISPER_TIERS } from '../../../shared/whisper'
 import { playUiSound } from '../lib/ui-sounds'
@@ -253,6 +254,7 @@ export default function SpatialHud({
   onRequestClose
 }: SpatialHudProps): JSX.Element {
   const closing = !open
+  const richBlur = useRichBlur()
   const track = usePlayer(currentTrack)
   const queue = usePlayer((s) => s.queue)
   const index = usePlayer((s) => s.index)
@@ -1273,7 +1275,10 @@ export default function SpatialHud({
                           aria-valuemax={Math.round(duration || 0)}
                           aria-valuenow={Math.round(position || 0)}
                         >
-                          <div className="hud-progress-fill" style={{ width: `${progressPct}%` }} />
+                          <div
+                            className="hud-progress-fill"
+                            style={{ transform: `scaleX(${progressPct / 100})` }}
+                          />
                         </div>
                       </div>
                     </div>
@@ -1484,9 +1489,21 @@ export default function SpatialHud({
                               src={heroCover}
                               alt=""
                               className="hud-hero-art"
-                              initial={{ opacity: 0, scale: 1.08, filter: 'blur(10px)' }}
-                              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                              exit={{ opacity: 0, scale: 0.94, filter: 'blur(6px)' }}
+                              initial={
+                                richBlur
+                                  ? { opacity: 0, scale: 1.08, filter: 'blur(10px)' }
+                                  : { opacity: 0, scale: 1.08 }
+                              }
+                              animate={
+                                richBlur
+                                  ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
+                                  : { opacity: 1, scale: 1 }
+                              }
+                              exit={
+                                richBlur
+                                  ? { opacity: 0, scale: 0.94, filter: 'blur(6px)' }
+                                  : { opacity: 0, scale: 0.94 }
+                              }
                               transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
                             />
                           </AnimatePresence>
@@ -1546,7 +1563,14 @@ export default function SpatialHud({
                         aria-valuenow={Math.round(position || 0)}
                       >
                         <div className="hud-hero-scrub-track">
-                          <div className="hud-hero-scrub-fill" style={{ width: `${progressPct}%` }}>
+                          <div
+                            className="hud-hero-scrub-fill"
+                            style={{ transform: `scaleX(${progressPct / 100})` }}
+                          />
+                          <div
+                            className="hud-hero-scrub-thumb-track"
+                            style={{ transform: `translate3d(${progressPct}%, 0, 0)` }}
+                          >
                             <span className="hud-hero-scrub-thumb" />
                           </div>
                         </div>
@@ -1709,9 +1733,21 @@ export default function SpatialHud({
                               src={heroCover}
                               alt=""
                               className="hud-ambient-art"
-                              initial={{ opacity: 0, scale: 1.08, filter: 'blur(12px)' }}
-                              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                              exit={{ opacity: 0, scale: 0.94, filter: 'blur(8px)' }}
+                              initial={
+                                richBlur
+                                  ? { opacity: 0, scale: 1.08, filter: 'blur(12px)' }
+                                  : { opacity: 0, scale: 1.08 }
+                              }
+                              animate={
+                                richBlur
+                                  ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
+                                  : { opacity: 1, scale: 1 }
+                              }
+                              exit={
+                                richBlur
+                                  ? { opacity: 0, scale: 0.94, filter: 'blur(8px)' }
+                                  : { opacity: 0, scale: 0.94 }
+                              }
                               transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
                             />
                           </AnimatePresence>
@@ -1880,7 +1916,14 @@ export default function SpatialHud({
                       aria-valuenow={Math.round(position || 0)}
                     >
                       <div className="hud-hero-scrub-track">
-                        <div className="hud-hero-scrub-fill" style={{ width: `${progressPct}%` }}>
+                        <div
+                          className="hud-hero-scrub-fill"
+                          style={{ transform: `scaleX(${progressPct / 100})` }}
+                        />
+                        <div
+                          className="hud-hero-scrub-thumb-track"
+                          style={{ transform: `translate3d(${progressPct}%, 0, 0)` }}
+                        >
                           <span className="hud-hero-scrub-thumb" />
                         </div>
                       </div>
