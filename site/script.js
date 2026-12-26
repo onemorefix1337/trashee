@@ -148,10 +148,11 @@
 
   // Which downloaded file belongs to which button. File names carry the version, so match by shape.
   const ASSETS = {
-    macArm: /mac-arm64\.dmg$/,
-    macX64: /mac-x64\.dmg$/,
-    win: /win-setup\.exe$/,
+    macArm: /(aarch64|mac-arm64)\.dmg$/,
+    macX64: /(x64|mac-x64)\.dmg$/,
+    win: /(x64-setup|win-setup)\.exe$/,
     appImage: /\.AppImage$/,
+    deb: /\.deb$/,
     tarGz: /linux-x64\.tar\.gz$/,
     sums: /SHA256SUMS\.txt$/
   }
