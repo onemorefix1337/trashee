@@ -111,7 +111,12 @@ function useAccent(): void {
 
 /** Pushes settings to the places that act on them: the main process, the player and the document. */
 const hideSidebarVibrancy = (): void => {
-  if (typeof window === 'undefined' || window.api.platform !== 'darwin') return
+  if (
+    typeof window === 'undefined' ||
+    (window.api.platform !== 'darwin' && window.api.platform !== 'win32')
+  ) {
+    return
+  }
   void import('@tauri-apps/api/core')
     .then(({ invoke }) =>
       invoke('set_sidebar_vibrancy', {

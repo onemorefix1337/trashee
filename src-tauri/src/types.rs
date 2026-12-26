@@ -224,9 +224,19 @@ pub struct Pin {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LyricWord {
+    pub time: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LyricLine {
     pub time: f64,
     pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<LyricWord>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

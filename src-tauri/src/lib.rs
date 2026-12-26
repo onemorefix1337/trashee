@@ -171,7 +171,34 @@ impl AppState {
         Ok(acc)
     }
 
-    async fn play_at_index(&self, app: &AppHandle, target_idx: usize) {
+    async fn refresh_crossfade_flag(&self) {
+        let (len, cur, repeat, shuffle, has_wave) = {
+            let snap = self.snapshot.read().await;
+            (
+                snap.queue.len(),
+                snap.index,
+                snap.repeat.clone(),
+                snap.shuffle,
+                snap.wave.is_some(),
+            )
+        };
+        let can = if len == 0 || cur < 0 {
+            false
+        } else if has_wave || repeat == "all" || repeat == "one" {
+            true
+        } else if shuffle && len > 1 {
+            let pass_guard = self.shuffle_pass.lock().unwrap();
+            match pass_guard.as_ref() {
+                Some(pass) => pass.cursor + 1 < pass.order.len(),
+                None => true,
+            }
+        } else {
+            (cur as usize) + 1 < len
+        };
+        self.audio.set_can_crossfade(can);
+    }
+
+    async fn play_at_index(&self, app: &AppHandle, target_idx: usize, crossfade_overlap: bool) {
         let track = {
             let mut snap = self.snapshot.write().await;
             if target_idx >= snap.queue.len() {
@@ -180,6 +207,7 @@ impl AppState {
             snap.index = target_idx as isize;
             snap.queue[target_idx].clone()
         };
+        self.refresh_crossfade_flag().await;
         let _ = app.emit("player:index", target_idx);
         let artist = track
             .artists
@@ -213,6 +241,7 @@ impl AppState {
                 track.title.clone(),
                 track.duration_ms,
                 track.available,
+                crossfade_overlap,
             )
             .await;
 
@@ -258,7 +287,7 @@ impl AppState {
         }
     }
 
-    async fn advance_next(&self, app: &AppHandle, manual: bool) {
+    async fn advance_next(&self, app: &AppHandle, manual: bool, crossfade_overlap: bool) {
         let (len, cur, repeat, shuffle, has_wave) = {
             let snap = self.snapshot.read().await;
             (
@@ -273,8 +302,9 @@ impl AppState {
             return;
         }
         let cur_u = cur as usize;
+        let overlap = !manual && crossfade_overlap;
         if !manual && repeat == "one" {
-            self.play_at_index(app, cur_u).await;
+            self.play_at_index(app, cur_u, overlap).await;
             return;
         }
 
@@ -285,7 +315,7 @@ impl AppState {
                 pass.forward(len, repeat != "off")
             };
             if let Some(t) = next_idx {
-                self.play_at_index(app, t).await;
+                self.play_at_index(app, t, overlap).await;
             } else {
                 self.audio.pause();
                 self.audio.seek(0.0);
@@ -311,7 +341,7 @@ impl AppState {
                 target = 0;
             }
         }
-        self.play_at_index(app, target).await;
+        self.play_at_index(app, target, overlap).await;
     }
 
     async fn advance_prev(&self, app: &AppHandle) {
@@ -341,13 +371,13 @@ impl AppState {
                 .as_mut()
                 .and_then(|p| p.back());
             if let Some(t) = prev {
-                self.play_at_index(app, t).await;
+                self.play_at_index(app, t, false).await;
             } else {
                 self.audio.seek(0.0);
             }
             return;
         }
-        self.play_at_index(app, (cur as usize).saturating_sub(1))
+        self.play_at_index(app, (cur as usize).saturating_sub(1), false)
             .await;
     }
 }
@@ -869,6 +899,7 @@ async fn player_sync_queue(
         }
         snap.clone()
     };
+    state.refresh_crossfade_flag().await;
     let sender = window.label();
     for label in app.webview_windows().keys() {
         if label != sender {
@@ -894,7 +925,7 @@ async fn player_play_index(
     state: State<'_, AppState>,
     index: usize,
 ) -> Result<(), String> {
-    state.play_at_index(&app, index).await;
+    state.play_at_index(&app, index, false).await;
     Ok(())
 }
 
@@ -924,7 +955,7 @@ async fn player_next(
     state: State<'_, AppState>,
     manual: bool,
 ) -> Result<(), String> {
-    state.advance_next(&app, manual).await;
+    state.advance_next(&app, manual, false).await;
     Ok(())
 }
 
@@ -949,6 +980,24 @@ fn player_set_volume(state: State<'_, AppState>, volume: f32) {
 #[tauri::command]
 fn player_set_speed(state: State<'_, AppState>, speed: f32) {
     state.audio.set_speed(speed);
+}
+
+#[tauri::command]
+async fn preview_start(
+    state: State<'_, AppState>,
+    track_id: String,
+    duration_ms: u64,
+) -> Result<(), String> {
+    let api = state.api.read().await.clone();
+    state
+        .audio
+        .start_preview(api.as_ref(), &track_id, duration_ms)
+        .await
+}
+
+#[tauri::command]
+fn preview_stop(state: State<'_, AppState>) {
+    state.audio.stop_preview();
 }
 
 #[tauri::command]
@@ -1444,7 +1493,7 @@ async fn mini_command(
                 state.media.set_playback(true, cur.position);
             }
         }
-        "next" => state.advance_next(&app, true).await,
+        "next" => state.advance_next(&app, true, false).await,
         "prev" => state.advance_prev(&app).await,
         _ => {}
     }
@@ -2330,7 +2379,7 @@ pub fn run() {
                                 st.media.set_playback(true, a.position);
                             }
                         }
-                        MediaControlEvent::Next => st.advance_next(&h, true).await,
+                        MediaControlEvent::Next => st.advance_next(&h, true, false).await,
                         MediaControlEvent::Previous => st.advance_prev(&h).await,
                         _ => {}
                     }
@@ -2339,11 +2388,11 @@ pub fn run() {
 
             // Auto-advance queue natively in Rust when a track ends (even with WebView closed!)
             let end_handle = handle.clone();
-            audio.set_ended_callback(move || {
+            audio.set_ended_callback(move |early_trigger| {
                 let h = end_handle.clone();
                 tauri::async_runtime::spawn(async move {
                     let st = h.state::<AppState>();
-                    st.advance_next(&h, false).await;
+                    st.advance_next(&h, false, early_trigger).await;
                 });
             });
 
@@ -2400,7 +2449,7 @@ pub fn run() {
                 "next" => {
                     let h = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        h.state::<AppState>().advance_next(&h, true).await;
+                        h.state::<AppState>().advance_next(&h, true, false).await;
                     });
                 }
                 "prev" => {
@@ -2521,6 +2570,8 @@ pub fn run() {
             player_seek,
             player_set_volume,
             player_set_speed,
+            preview_start,
+            preview_stop,
             player_set_eq,
             player_set_visualizer_active,
             settings_set_quality,

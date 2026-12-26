@@ -1,5 +1,5 @@
 use crate::storage::{app_data_dir, find_cached_track, find_fallback_cached, safe_file_name};
-use crate::types::{LyricLine, Lyrics, LyricsSource};
+use crate::types::{LyricLine, LyricWord, Lyrics, LyricsSource};
 use regex::Regex;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -297,6 +297,7 @@ pub fn parse_timestamp_line(line: &str) -> Option<LyricLine> {
     Some(LyricLine {
         time: hours * 3600.0 + mins * 60.0 + secs + frac,
         text: text.to_string(),
+        words: None,
     })
 }
 
@@ -370,11 +371,59 @@ struct WhisperJsonOutput {
 struct WhisperJsonSegment {
     offsets: Option<WhisperOffsets>,
     text: Option<String>,
+    #[serde(default)]
+    tokens: Vec<WhisperJsonToken>,
+}
+
+#[derive(Deserialize)]
+struct WhisperJsonToken {
+    text: Option<String>,
+    offsets: Option<WhisperOffsets>,
 }
 
 #[derive(Deserialize)]
 struct WhisperOffsets {
     from: i64,
+    #[serde(default)]
+    to: i64,
+}
+
+fn parse_whisper_words(tokens: &[WhisperJsonToken]) -> Option<Vec<LyricWord>> {
+    let mut words: Vec<LyricWord> = Vec::new();
+    for tok in tokens {
+        let Some(raw) = tok.text.as_deref() else {
+            continue;
+        };
+        if raw.starts_with("[_") || raw.trim().is_empty() {
+            continue;
+        }
+        let from_s = tok.offsets.as_ref().map(|o| o.from.max(0) as f64 / 1000.0).unwrap_or(0.0);
+        let to_s = tok
+            .offsets
+            .as_ref()
+            .map(|o| o.to.max(o.from).max(0) as f64 / 1000.0)
+            .unwrap_or(from_s + 0.12);
+        let starts_new_word = raw.starts_with(' ') || words.is_empty();
+        let piece = raw.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        if starts_new_word {
+            words.push(LyricWord {
+                time: from_s,
+                end: to_s.max(from_s + 0.06),
+                text: piece.to_string(),
+            });
+        } else if let Some(last) = words.last_mut() {
+            last.text.push_str(piece);
+            last.end = last.end.max(to_s);
+        }
+    }
+    if words.is_empty() {
+        None
+    } else {
+        Some(words)
+    }
 }
 
 fn parse_whisper_json(path: &Path) -> Vec<LyricLine> {
@@ -392,9 +441,11 @@ fn parse_whisper_json(path: &Path) -> Vec<LyricLine> {
             continue;
         }
         let from_ms = seg.offsets.map(|o| o.from).unwrap_or(0).max(0);
+        let words = parse_whisper_words(&seg.tokens);
         lines.push(LyricLine {
             time: (from_ms as f64) / 1000.0,
             text: clean.to_string(),
+            words,
         });
     }
     dedup_looping_lines(lines)
@@ -986,7 +1037,7 @@ impl WhisperManager {
             .arg("-nth")
             .arg("0.65")
             .arg("-sns")
-            .arg("-oj")
+            .arg("-ojf")
             .arg("-of")
             .arg(&out_prefix)
             .stdout(Stdio::piped())
@@ -1067,10 +1118,12 @@ impl WhisperManager {
             return Err("Отменено".to_string());
         }
 
-        let mut final_lines = dedup_looping_lines(collected);
-        if final_lines.is_empty() {
-            final_lines = parse_whisper_json(&json_out);
-        }
+        let json_lines = parse_whisper_json(&json_out);
+        let final_lines = if !json_lines.is_empty() {
+            json_lines
+        } else {
+            dedup_looping_lines(collected)
+        };
 
         if let Some(w) = temp_wav {
             let _ = fs::remove_file(w);
@@ -1141,6 +1194,7 @@ mod tests {
         let mk = |t: f64, s: &str| LyricLine {
             time: t,
             text: s.to_string(),
+            words: None,
         };
         let input = vec![
             mk(1.0, "Припев"),

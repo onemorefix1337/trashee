@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react'
 import { AnimatePresence, LayoutGroup, motion, useAnimationControls } from 'motion/react'
 import { refKey } from '../../../shared/collections'
-import type { SidebarDock } from '../../../shared/settings'
 import type { Account, Pin } from '../../../shared/types'
 import { coverUrl } from '../lib/cover'
+import { useRichBlur } from '../lib/motion'
 import { isTauri } from '../lib/tauri-bridge'
+import type { SidebarDock, SidebarNavId } from '../../../shared/settings'
 import { usePins } from '../store/library'
 import { navigate, openCollection, openSearch, useRoute, type Route } from '../store/nav'
 import { toggleMini, useMiniVisible } from '../store/mini'
@@ -80,6 +81,12 @@ interface NavItemProps {
   collapsed: boolean
   pillId: string
   onClick: () => void
+  draggable?: boolean
+  dragOver?: boolean
+  onDragStart?: () => void
+  onDragOver?: () => void
+  onDrop?: () => void
+  onDragEnd?: () => void
   children: JSX.Element
 }
 
@@ -90,15 +97,48 @@ function NavItem({
   collapsed,
   pillId,
   onClick,
+  draggable,
+  dragOver,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
   children
 }: NavItemProps): JSX.Element {
   return (
     <motion.button
-      className={`nav-item${active ? ' active' : ''}${on ? ' on' : ''}`}
+      className={`nav-item${active ? ' active' : ''}${on ? ' on' : ''}${dragOver ? ' drag-over' : ''}`}
       data-label={label}
       onClick={onClick}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
+      draggable={draggable}
+      onDragStart={
+        draggable
+          ? (event) => {
+              const de = event as unknown as DragEvent
+              de.dataTransfer?.setData('text/plain', pillId)
+              onDragStart?.()
+            }
+          : undefined
+      }
+      onDragOver={
+        draggable
+          ? (event) => {
+              event.preventDefault()
+              onDragOver?.()
+            }
+          : undefined
+      }
+      onDrop={
+        draggable
+          ? (event) => {
+              event.preventDefault()
+              onDrop?.()
+            }
+          : undefined
+      }
+      onDragEnd={draggable ? onDragEnd : undefined}
       whileTap={{ scale: 0.96 }}
     >
       {active && <motion.span layoutId={pillId} className="nav-pill" transition={NAV_SPRING} />}
@@ -188,11 +228,27 @@ export default function Sidebar({
   const collapsed = useSettings((s) => s.sidebarCollapsed)
   const dock = useSettings((s) => s.sidebarDock)
   const detached = useSettings((s) => s.sidebarDetached)
+  const sidebarOrder = useSettings((s) => s.sidebarOrder)
+  const sidebarHidden = useSettings((s) => s.sidebarHidden)
+  const richBlur = useRichBlur()
   const playing = usePlayer((s) => currentTrack(s) !== undefined)
   const miniVisible = useMiniVisible()
   const openKey = route.page === 'collection' ? refKey(route.ref) : null
   const isHorizontal = dock === 'top' || dock === 'bottom'
   const effectiveCollapsed = collapsed && !isHorizontal
+  const [navDragFrom, setNavDragFrom] = useState<SidebarNavId | null>(null)
+  const [navDragOver, setNavDragOver] = useState<SidebarNavId | null>(null)
+  const visibleNavIds = sidebarOrder.filter((id) => !sidebarHidden.includes(id))
+  const reorderNav = (from: SidebarNavId, to: SidebarNavId): void => {
+    if (from === to) return
+    const next = [...sidebarOrder]
+    const fromIdx = next.indexOf(from)
+    const toIdx = next.indexOf(to)
+    if (fromIdx < 0 || toIdx < 0) return
+    next.splice(fromIdx, 1)
+    next.splice(toIdx, 0, from)
+    updateSettings({ sidebarOrder: next })
+  }
 
   const sidebarRef = useRef<HTMLElement>(null)
   const dragOriginRef = useRef<{ x: number; y: number; active: boolean } | null>(null)
@@ -273,9 +329,28 @@ export default function Sidebar({
   const isDragging = dragOffset !== null
 
   useEffect(() => {
-    if (!isTauri || window.api.platform !== 'darwin') return
+    const plat = window.api.platform
+    const nativeVibrancy = plat === 'darwin' || (plat === 'win32' && richBlur)
+    if (!isTauri || !nativeVibrancy) {
+      if (isTauri && plat === 'win32') {
+        void import('@tauri-apps/api/core')
+          .then(({ invoke }) =>
+            invoke('set_sidebar_vibrancy', {
+              x: 0,
+              y: 0,
+              width: 0,
+              height: 0,
+              radius: 18,
+              visible: false
+            })
+          )
+          .catch(() => {})
+      }
+      return
+    }
     let rafId = 0
     let disposed = false
+    let unlistenMove: (() => void) | null = null
     const send = (payload: {
       x: number
       y: number
@@ -324,6 +399,15 @@ export default function Sidebar({
     const ro = new ResizeObserver(schedule)
     if (sidebarRef.current) ro.observe(sidebarRef.current)
     window.addEventListener('resize', schedule)
+    if (plat === 'win32') {
+      void import('@tauri-apps/api/window')
+        .then(({ getCurrentWindow }) => getCurrentWindow().onMoved(schedule))
+        .then((fn) => {
+          if (disposed) fn()
+          else unlistenMove = fn
+        })
+        .catch(() => {})
+    }
     return () => {
       disposed = true
       if (rafId) cancelAnimationFrame(rafId)
@@ -331,11 +415,12 @@ export default function Sidebar({
       window.clearTimeout(t1)
       ro.disconnect()
       window.removeEventListener('resize', schedule)
+      unlistenMove?.()
     }
-  }, [dock, detached, effectiveCollapsed, isDragging, vibrancyEnabled])
+  }, [dock, detached, effectiveCollapsed, isDragging, vibrancyEnabled, richBlur])
 
   useEffect(() => {
-    if (!isTauri || window.api.platform !== 'darwin') return
+    if (!isTauri || (window.api.platform !== 'darwin' && window.api.platform !== 'win32')) return
     return () => {
       void import('@tauri-apps/api/core')
         .then(({ invoke }) =>
@@ -416,42 +501,64 @@ export default function Sidebar({
         </div>
 
         <nav className="nav">
-          <NavItem
-            pillId={pillId}
-            label={playing ? 'Сейчас играет' : 'Моя волна'}
-            active={isPageRoute(route, 'player')}
-            collapsed={effectiveCollapsed || isHorizontal}
-            onClick={() => navigate({ page: 'player' })}
-          >
-            <WaveIcon size={22} />
-          </NavItem>
-          <NavItem
-            pillId={pillId}
-            label="Поиск"
-            active={isPageRoute(route, 'search')}
-            collapsed={effectiveCollapsed || isHorizontal}
-            onClick={openSearch}
-          >
-            <SearchIcon size={22} />
-          </NavItem>
-          <NavItem
-            pillId={pillId}
-            label="Коллекция"
-            active={isPageRoute(route, 'library')}
-            collapsed={effectiveCollapsed || isHorizontal}
-            onClick={() => navigate({ page: 'library' })}
-          >
-            <LibraryIcon size={22} />
-          </NavItem>
-          <NavItem
-            pillId={pillId}
-            label="Мой звук"
-            active={isPageRoute(route, 'stats')}
-            collapsed={effectiveCollapsed || isHorizontal}
-            onClick={() => navigate({ page: 'stats' })}
-          >
-            <SoundStatsIcon size={22} />
-          </NavItem>
+          {visibleNavIds.map((id) => {
+            const cfg =
+              id === 'player'
+                ? {
+                    label: playing ? 'Сейчас играет' : 'Моя волна',
+                    active: isPageRoute(route, 'player'),
+                    onClick: () => navigate({ page: 'player' }),
+                    icon: <WaveIcon size={22} />
+                  }
+                : id === 'search'
+                  ? {
+                      label: 'Поиск',
+                      active: isPageRoute(route, 'search'),
+                      onClick: openSearch,
+                      icon: <SearchIcon size={22} />
+                    }
+                  : id === 'library'
+                    ? {
+                        label: 'Коллекция',
+                        active: isPageRoute(route, 'library'),
+                        onClick: () => navigate({ page: 'library' }),
+                        icon: <LibraryIcon size={22} />
+                      }
+                    : {
+                        label: 'Мой звук',
+                        active: isPageRoute(route, 'stats'),
+                        onClick: () => navigate({ page: 'stats' }),
+                        icon: <SoundStatsIcon size={22} />
+                      }
+            return (
+              <NavItem
+                key={id}
+                pillId={pillId}
+                label={cfg.label}
+                active={cfg.active}
+                collapsed={effectiveCollapsed || isHorizontal}
+                onClick={cfg.onClick}
+                draggable
+                dragOver={navDragOver === id && navDragFrom !== null && navDragFrom !== id}
+                onDragStart={() => {
+                  setNavDragFrom(id)
+                  setNavDragOver(id)
+                }}
+                onDragOver={() => setNavDragOver(id)}
+                onDrop={() => {
+                  if (navDragFrom) reorderNav(navDragFrom, id)
+                  setNavDragFrom(null)
+                  setNavDragOver(null)
+                }}
+                onDragEnd={() => {
+                  setNavDragFrom(null)
+                  setNavDragOver(null)
+                }}
+              >
+                {cfg.icon}
+              </NavItem>
+            )
+          })}
         </nav>
 
         <div className="pins">

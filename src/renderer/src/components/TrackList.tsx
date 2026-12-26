@@ -1,7 +1,8 @@
-import { useCallback, useState, type JSX } from 'react'
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Track } from '../../../shared/types'
 import { coverUrl, formatTime } from '../lib/cover'
+import { isTauri, rustPreview } from '../lib/tauri-bridge'
 import { usePlayer } from '../store/player'
 import ArtistLinks from './ArtistLinks'
 import { MoreIcon } from './Icons'
@@ -21,6 +22,8 @@ interface Props {
   onRemove?: (index: number) => void
   onMoveUp?: (index: number) => void
   onReorder?: (from: number, to: number) => void
+  /** Play a short snippet after dwelling with the pointer on a row. */
+  enablePreview?: boolean
 }
 
 /** Animated bars on the cover of the playing track; they freeze while paused. */
@@ -49,7 +52,10 @@ function Row({
   onDragStart,
   onDragOver,
   onDrop,
-  onDragEnd
+  onDragEnd,
+  previewing,
+  onHoverEnter,
+  onHoverLeave
 }: {
   track: Track
   index: number
@@ -64,6 +70,9 @@ function Row({
   onDragOver?: (i: number) => void
   onDrop?: (i: number) => void
   onDragEnd?: () => void
+  previewing?: boolean
+  onHoverEnter?: (track: Track) => void
+  onHoverLeave?: () => void
 }): JSX.Element {
   const cover = coverUrl(track, '100x100')
   const [menu, setMenu] = useState<MenuPoint | null>(null)
@@ -118,11 +127,21 @@ function Row({
         delay: Math.min(index, STAGGER_ROWS) * STAGGER_SECONDS
       }}
       whileTap={{ scale: 0.985 }}
-      onClick={() => onPlay(index)}
+      onPointerEnter={() => onHoverEnter?.(track)}
+      onPointerLeave={() => onHoverLeave?.()}
+      onClick={() => {
+        onHoverLeave?.()
+        onPlay(index)
+      }}
     >
       <div className="thumb">
         {cover && <img src={cover} alt="" loading="lazy" />}
         {active && <Equalizer />}
+        {previewing && !active && (
+          <span className="row-preview-badge" aria-label="Превью">
+            ♪
+          </span>
+        )}
       </div>
       <div className="meta">
         <div className="title">
@@ -193,10 +212,42 @@ export default function TrackList({
   collapseOnExit = false,
   onRemove,
   onMoveUp,
-  onReorder
+  onReorder,
+  enablePreview = false
 }: Props): JSX.Element {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<number | null>(null)
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const previewTimerRef = useRef<number | null>(null)
+  const previewActiveRef = useRef(false)
+
+  const stopPreview = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current)
+      previewTimerRef.current = null
+    }
+    if (previewActiveRef.current) {
+      previewActiveRef.current = false
+      setPreviewId(null)
+      if (isTauri) void rustPreview.stop().catch(() => {})
+    }
+  }, [])
+
+  const startPreviewHover = useCallback(
+    (track: Track) => {
+      if (!enablePreview || !isTauri || !track.available) return
+      stopPreview()
+      previewTimerRef.current = window.setTimeout(() => {
+        previewTimerRef.current = null
+        previewActiveRef.current = true
+        setPreviewId(track.id)
+        void rustPreview.start(track.id, track.durationMs).catch(() => {})
+      }, 420)
+    },
+    [enablePreview, stopPreview]
+  )
+
+  useEffect(() => stopPreview, [stopPreview])
   // The same track can be queued twice, so keys carry the occurrence number.
   const seen = new Map<string, number>()
   const items = tracks.map((track, index) => {
@@ -236,6 +287,11 @@ export default function TrackList({
               setDragFrom(null)
               setDragOver(null)
             }}
+            previewing={previewId === track.id}
+            onHoverEnter={
+              enablePreview && index !== activeIndex ? startPreviewHover : undefined
+            }
+            onHoverLeave={enablePreview ? stopPreview : undefined}
           />
         ))}
       </AnimatePresence>

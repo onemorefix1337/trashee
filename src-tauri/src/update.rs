@@ -416,6 +416,25 @@ impl UpdateManager {
             return;
         };
 
+        // Ensure seamless update overlay runs for BOTH manual and automatic updates
+        // whenever the platform supports in-place restart.
+        if can_restart() && !crate::update_overlay::is_real_overlay_active() {
+            let ver = self
+                .state
+                .lock()
+                .unwrap()
+                .info
+                .as_ref()
+                .map(|i| i.version.clone())
+                .unwrap_or_default();
+            let accent = crate::update_overlay::last_accent();
+            crate::update_overlay::set_pending_update_info(&ver, accent);
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                crate::update_overlay::launch_update_overlay(&h, "real", &ver, accent);
+            });
+        }
+
         self.cancelled.store(false, Ordering::SeqCst);
         {
             let mut st = self.state.lock().unwrap();
@@ -635,7 +654,13 @@ fn exit_for_update(app: &AppHandle) {
         audio_st.playing,
         audio_st.position,
     );
-    state.audio.fade_out_blocking(650);
+    let fade_app = app.clone();
+    let fade_handle = std::thread::spawn(move || {
+        fade_app.state::<crate::AppState>().audio.fade_out_blocking(650);
+    });
+    // Let the seamless particle dissolve/evaporate finish before tearing down the app process.
+    crate::update_overlay::wait_for_real_overlay_exit(std::time::Duration::from_millis(3600));
+    let _ = fade_handle.join();
     state.quitting.store(true, Ordering::SeqCst);
     app.exit(0);
 }

@@ -43,6 +43,25 @@ export default function UpdateDialog({ currentVersion }: { currentVersion: strin
   let actions: Action[] = []
   const platform = window.api.platform
 
+  const startSeamlessInstall = (version: string): void => {
+    if (isTauri) {
+      saveResumeNow()
+      const st = getComputedStyle(document.documentElement)
+      const ch = (k: string, d: number): number =>
+        Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
+      void invoke('update_start_seamless', {
+        version,
+        accent: [ch('--ar', 255), ch('--ag', 132), ch('--ab', 112)]
+      })
+        .catch(() => {})
+        .finally(() => {
+          void api().install()
+        })
+      return
+    }
+    void api().install()
+  }
+
   if (info && status === 'available') {
     body = !info.canInstall ? (
       <p className="update-note">
@@ -57,19 +76,7 @@ export default function UpdateDialog({ currentVersion }: { currentVersion: strin
       info.canInstall
         ? {
             label: 'Обновить',
-            run: () => {
-              if (isTauri) {
-                saveResumeNow()
-                const st = getComputedStyle(document.documentElement)
-                const ch = (k: string, d: number): number =>
-                  Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
-                void invoke('update_start_seamless', {
-                  version: info.version,
-                  accent: [ch('--ar', 255), ch('--ag', 132), ch('--ab', 112)]
-                }).catch(() => {})
-              }
-              void api().install()
-            },
+            run: () => startSeamlessInstall(info.version),
             kind: 'primary'
           }
         : { label: 'Открыть страницу релиза', run: () => void api().openPage(), kind: 'primary' },
@@ -141,7 +148,11 @@ export default function UpdateDialog({ currentVersion }: { currentVersion: strin
     title = 'Не получилось обновить'
     body = <p className="update-note error">{update.error}</p>
     actions = [
-      { label: 'Повторить', run: () => void api().install(), kind: 'primary' },
+      {
+        label: 'Повторить',
+        run: () => startSeamlessInstall(info.version),
+        kind: 'primary'
+      },
       { label: 'Страница релиза', run: () => void api().openPage(), kind: 'secondary' },
       { label: 'Закрыть', run: () => void api().dismiss(), kind: 'text' }
     ]

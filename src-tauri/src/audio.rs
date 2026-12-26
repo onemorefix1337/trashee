@@ -180,7 +180,6 @@ struct EqSpectrumSource<S> {
     chunk_len: usize,
     eq_countdown: u16,
     frames_emitted: u64,
-    total_frames: Option<u64>,
 }
 
 impl<S> EqSpectrumSource<S>
@@ -196,9 +195,6 @@ where
     ) -> Self {
         let channels = inner.channels().max(1) as usize;
         let sample_rate = inner.sample_rate().max(8000);
-        let total_frames = inner
-            .total_duration()
-            .map(|d| (d.as_secs_f64() * sample_rate as f64).round() as u64);
         if let Ok(mut spec) = spectrum.lock() {
             spec.sample_rate = sample_rate;
         }
@@ -224,7 +220,6 @@ where
             chunk_len: 0,
             eq_countdown: 0,
             frames_emitted: 0,
-            total_frames,
         };
         s.refresh_params();
         s
@@ -254,22 +249,14 @@ where
 
     #[inline]
     fn crossfade_gain(&self) -> f32 {
-        let cf = self.dsp_cfg.crossfade_sec;
-        if cf <= 0.05 {
+        // Minimal 5 ms anti-click fade-in; full equal-power dual-deck crossfade
+        // runs on the two Sink decks in the audio thread so tails are never clipped.
+        let fade_frames = (0.005 * self.sample_rate as f32).max(1.0);
+        if self.frames_emitted as f32 >= fade_frames {
             return 1.0;
         }
-        let fade_frames = (cf * 0.5 * self.sample_rate as f32).max(1.0);
-        let t_in = (self.frames_emitted as f32 / fade_frames).clamp(0.0, 1.0);
-        let fade_in = (t_in * std::f32::consts::FRAC_PI_2).sin();
-        let fade_out = match self.total_frames {
-            Some(total) if total > (fade_frames as u64 * 2) => {
-                let rem = total.saturating_sub(self.frames_emitted) as f32;
-                let t_out = (rem / fade_frames).clamp(0.0, 1.0);
-                (t_out * std::f32::consts::FRAC_PI_2).sin()
-            }
-            _ => 1.0,
-        };
-        fade_in.min(fade_out)
+        ((self.frames_emitted as f32 / fade_frames).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2)
+            .sin()
     }
 
     #[inline]
@@ -390,6 +377,7 @@ enum AudioCmd {
         track_id: String,
         duration_sec: f64,
         is_bypassed: bool,
+        crossfade_from_active: bool,
     },
     Pause,
     Resume,
@@ -399,6 +387,12 @@ enum AudioCmd {
     SetVolume(f32),
     SetFadeGain(f32),
     SetSpeed(f32),
+    PlayPreview {
+        path: PathBuf,
+        start_sec: f64,
+        max_sec: f64,
+    },
+    StopPreview,
 }
 
 pub struct NativeAudioEngine {
@@ -411,7 +405,9 @@ pub struct NativeAudioEngine {
     quality: Arc<RwLock<Quality>>,
     load_gen: Arc<AtomicU64>,
     fade_gen: Arc<AtomicU64>,
-    ended_callback: Arc<RwLock<Option<Box<dyn Fn() + Send + Sync>>>>,
+    preview_gen: Arc<AtomicU64>,
+    allow_early_crossfade: Arc<AtomicBool>,
+    ended_callback: Arc<RwLock<Option<Box<dyn Fn(bool) + Send + Sync>>>>,
 }
 
 impl NativeAudioEngine {
@@ -446,24 +442,30 @@ impl NativeAudioEngine {
         let quality = Arc::new(RwLock::new(Quality::Hq));
         let load_gen = Arc::new(AtomicU64::new(0));
         let fade_gen = Arc::new(AtomicU64::new(0));
-        let ended_callback: Arc<RwLock<Option<Box<dyn Fn() + Send + Sync>>>> =
+        let preview_gen = Arc::new(AtomicU64::new(0));
+        let allow_early_crossfade = Arc::new(AtomicBool::new(false));
+        let ended_callback: Arc<RwLock<Option<Box<dyn Fn(bool) + Send + Sync>>>> =
             Arc::new(RwLock::new(None));
 
         let (cmd_tx, cmd_rx) = mpsc::channel::<AudioCmd>();
 
-        // Dedicated native audio thread (owns non-Send OutputStream + Sink)
+        // Dedicated native audio thread (owns non-Send OutputStream + dual Sink decks)
         let t_state = Arc::clone(&state);
         let t_eq = Arc::clone(&eq_shared);
         let t_dsp = Arc::clone(&dsp_shared);
         let t_vis = Arc::clone(&vis_active);
         let t_vis_targets = Arc::clone(&vis_targets);
         let t_spec = Arc::clone(&spectrum);
+        let t_allow_cf = Arc::clone(&allow_early_crossfade);
         let t_ended_cb = Arc::clone(&ended_callback);
         let t_app = app.clone();
 
         std::thread::spawn(move || {
             let mut stream_pair: Option<(OutputStream, OutputStreamHandle)> = None;
             let mut sink: Option<Sink> = None;
+            let mut outgoing_sink: Option<(Sink, std::time::Instant, f32)> = None;
+            let mut incoming_fade: Option<(std::time::Instant, f32)> = None;
+            let mut preview_sink: Option<(Sink, std::time::Instant, f64)> = None;
             let mut has_active_track = false;
             let mut fade_gain: f32 = 1.0;
             let mut last_tick = std::time::Instant::now();
@@ -476,31 +478,41 @@ impl NativeAudioEngine {
             let mut fft_buf = vec![Complex::new(0.0_f32, 0.0); FFT_SIZE];
             let mut smoothed = [0.0_f32; SPEC_BARS];
 
-            fn ensure_sink<'a>(
-                stream_pair: &'a mut Option<(OutputStream, OutputStreamHandle)>,
-                sink: &'a mut Option<Sink>,
+            fn create_sink(
+                stream_pair: &mut Option<(OutputStream, OutputStreamHandle)>,
                 vol: f32,
                 spd: f32,
-            ) -> Option<&'a mut Sink> {
+            ) -> Option<Sink> {
                 if stream_pair.is_none() {
                     if let Ok(pair) = OutputStream::try_default() {
                         *stream_pair = Some(pair);
                     }
                 }
-                if sink.is_none() {
-                    if let Some((_, ref handle)) = *stream_pair {
-                        if let Ok(s) = Sink::try_new(handle) {
-                            s.set_volume(vol);
-                            s.set_speed(spd);
-                            *sink = Some(s);
-                        }
+                if let Some((_, ref handle)) = *stream_pair {
+                    if let Ok(s) = Sink::try_new(handle) {
+                        s.set_volume(vol);
+                        s.set_speed(spd);
+                        return Some(s);
                     }
                 }
-                sink.as_mut()
+                None
+            }
+
+            fn current_in_gain(incoming_fade: &Option<(std::time::Instant, f32)>) -> f32 {
+                match incoming_fade {
+                    Some((started, dur)) => {
+                        let t = (started.elapsed().as_secs_f32() / dur.max(0.05)).clamp(0.0, 1.0);
+                        (t * std::f32::consts::FRAC_PI_2).sin()
+                    }
+                    None => 1.0,
+                }
             }
 
             loop {
-                let wait_dur = if t_vis.load(Ordering::Relaxed) && has_active_track {
+                let fading = outgoing_sink.is_some() || incoming_fade.is_some() || preview_sink.is_some();
+                let wait_dur = if fading {
+                    Duration::from_millis(20)
+                } else if t_vis.load(Ordering::Relaxed) && has_active_track {
                     Duration::from_millis(32)
                 } else if has_active_track {
                     Duration::from_millis(200)
@@ -515,15 +527,28 @@ impl NativeAudioEngine {
                             track_id,
                             duration_sec,
                             is_bypassed,
+                            crossfade_from_active,
                         } => {
                             let (vol, spd) = {
                                 let st = t_state.read().unwrap();
                                 (st.volume, st.speed)
                             };
-                            if let Some(s) = sink.take() {
-                                s.stop();
+                            let cf_sec = t_dsp
+                                .read()
+                                .map(|d| d.settings.crossfade_sec)
+                                .unwrap_or(0.0);
+                            let do_crossfade =
+                                crossfade_from_active && cf_sec > 0.2 && sink.is_some();
+                            if !do_crossfade {
+                                if let Some((old, _, _)) = outgoing_sink.take() {
+                                    old.stop();
+                                }
+                                if let Some(s) = sink.take() {
+                                    s.stop();
+                                }
+                                incoming_fade = None;
+                                has_active_track = false;
                             }
-                            has_active_track = false;
                             match File::open(&path) {
                                 Ok(file) => match Decoder::new(BufReader::new(file)) {
                                     Ok(dec) => {
@@ -539,9 +564,25 @@ impl NativeAudioEngine {
                                             Arc::clone(&t_vis),
                                             Arc::clone(&t_spec),
                                         );
-                                        if let Some(s) = ensure_sink(&mut stream_pair, &mut sink, vol * fade_gain, spd) {
-                                            s.append(wrapped);
-                                            s.play();
+                                        let init_vol = if do_crossfade { 0.0 } else { vol * fade_gain };
+                                        if let Some(new_sink) = create_sink(&mut stream_pair, init_vol, spd) {
+                                            if do_crossfade {
+                                                if let Some((prev_out, _, _)) = outgoing_sink.take() {
+                                                    prev_out.stop();
+                                                }
+                                                if let Some(prev_active) = sink.take() {
+                                                    outgoing_sink = Some((
+                                                        prev_active,
+                                                        std::time::Instant::now(),
+                                                        cf_sec,
+                                                    ));
+                                                }
+                                                incoming_fade =
+                                                    Some((std::time::Instant::now(), cf_sec));
+                                            }
+                                            new_sink.append(wrapped);
+                                            new_sink.play();
+                                            sink = Some(new_sink);
                                             has_active_track = true;
                                             let mut st = t_state.write().unwrap();
                                             st.track_id = Some(track_id);
@@ -555,6 +596,14 @@ impl NativeAudioEngine {
                                         }
                                     }
                                     Err(e) => {
+                                        if let Some((old, _, _)) = outgoing_sink.take() {
+                                            old.stop();
+                                        }
+                                        if let Some(s) = sink.take() {
+                                            s.stop();
+                                        }
+                                        incoming_fade = None;
+                                        has_active_track = false;
                                         let mut st = t_state.write().unwrap();
                                         st.playing = false;
                                         st.loading = false;
@@ -563,6 +612,14 @@ impl NativeAudioEngine {
                                     }
                                 },
                                 Err(e) => {
+                                    if let Some((old, _, _)) = outgoing_sink.take() {
+                                        old.stop();
+                                    }
+                                    if let Some(s) = sink.take() {
+                                        s.stop();
+                                    }
+                                    incoming_fade = None;
+                                    has_active_track = false;
                                     let mut st = t_state.write().unwrap();
                                     st.playing = false;
                                     st.loading = false;
@@ -572,7 +629,13 @@ impl NativeAudioEngine {
                             }
                         }
                         AudioCmd::Pause => {
+                            if let Some((old, _, _)) = outgoing_sink.take() {
+                                old.stop();
+                            }
+                            incoming_fade = None;
                             if let Some(ref s) = sink {
+                                let vol = t_state.read().unwrap().volume;
+                                s.set_volume(vol * fade_gain);
                                 s.pause();
                             }
                             let mut st = t_state.write().unwrap();
@@ -588,6 +651,10 @@ impl NativeAudioEngine {
                             }
                         }
                         AudioCmd::Stop => {
+                            if let Some((old, _, _)) = outgoing_sink.take() {
+                                old.stop();
+                            }
+                            incoming_fade = None;
                             if let Some(s) = sink.take() {
                                 s.stop();
                             }
@@ -599,15 +666,23 @@ impl NativeAudioEngine {
                             let _ = t_app.emit("player:state", st.clone());
                         }
                         AudioCmd::CancelForNext => {
-                            // Silence the previous track immediately without clearing loading state
-                            // for the incoming track.
+                            if let Some((old, _, _)) = outgoing_sink.take() {
+                                old.stop();
+                            }
+                            incoming_fade = None;
                             if let Some(s) = sink.take() {
                                 s.stop();
                             }
                             has_active_track = false;
                         }
                         AudioCmd::Seek(sec) => {
+                            if let Some((old, _, _)) = outgoing_sink.take() {
+                                old.stop();
+                            }
+                            incoming_fade = None;
                             if let Some(ref s) = sink {
+                                let vol = t_state.read().unwrap().volume;
+                                s.set_volume(vol * fade_gain);
                                 let target = Duration::from_secs_f64(sec.max(0.0));
                                 if s.try_seek(target).is_ok() {
                                     let mut st = t_state.write().unwrap();
@@ -619,7 +694,12 @@ impl NativeAudioEngine {
                         AudioCmd::SetVolume(vol) => {
                             let clamped = vol.clamp(0.0, 1.0);
                             if let Some(ref s) = sink {
-                                s.set_volume(clamped * fade_gain);
+                                s.set_volume(clamped * fade_gain * current_in_gain(&incoming_fade));
+                            }
+                            if let Some((ref old, started, dur)) = outgoing_sink {
+                                let t = (started.elapsed().as_secs_f32() / dur.max(0.05)).clamp(0.0, 1.0);
+                                let out_gain = (t * std::f32::consts::FRAC_PI_2).cos();
+                                old.set_volume(clamped * fade_gain * out_gain);
                             }
                             let mut st = t_state.write().unwrap();
                             st.volume = clamped;
@@ -629,7 +709,12 @@ impl NativeAudioEngine {
                             fade_gain = gain.clamp(0.0, 1.0);
                             let vol = t_state.read().unwrap().volume;
                             if let Some(ref s) = sink {
-                                s.set_volume(vol * fade_gain);
+                                s.set_volume(vol * fade_gain * current_in_gain(&incoming_fade));
+                            }
+                            if let Some((ref old, started, dur)) = outgoing_sink {
+                                let t = (started.elapsed().as_secs_f32() / dur.max(0.05)).clamp(0.0, 1.0);
+                                let out_gain = (t * std::f32::consts::FRAC_PI_2).cos();
+                                old.set_volume(vol * fade_gain * out_gain);
                             }
                         }
                         AudioCmd::SetSpeed(spd) => {
@@ -641,9 +726,114 @@ impl NativeAudioEngine {
                             st.speed = clamped;
                             let _ = t_app.emit("player:state", st.clone());
                         }
+                        AudioCmd::PlayPreview {
+                            path,
+                            start_sec,
+                            max_sec,
+                        } => {
+                            if let Some((old, _, _)) = preview_sink.take() {
+                                old.stop();
+                            }
+                            let vol = t_state.read().unwrap().volume;
+                            if let Ok(file) = File::open(&path) {
+                                if let Ok(dec) = Decoder::new(BufReader::new(file)) {
+                                    let dur = dec
+                                        .total_duration()
+                                        .map(|d| d.as_secs_f64())
+                                        .unwrap_or(0.0);
+                                    let skip_s = if dur > start_sec + 4.0 {
+                                        start_sec
+                                    } else {
+                                        0.0
+                                    };
+                                    let snippet = dec
+                                        .convert_samples::<f32>()
+                                        .skip_duration(Duration::from_secs_f64(skip_s))
+                                        .take_duration(Duration::from_secs_f64(max_sec.max(2.0)));
+                                    if let Some(ps) = create_sink(&mut stream_pair, 0.0, 1.0) {
+                                        ps.append(snippet);
+                                        ps.play();
+                                        preview_sink =
+                                            Some((ps, std::time::Instant::now(), max_sec.max(2.0)));
+                                        if let Some(ref s) = sink {
+                                            s.set_volume(
+                                                vol * fade_gain * current_in_gain(&incoming_fade) * 0.22,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        AudioCmd::StopPreview => {
+                            if let Some((old, _, _)) = preview_sink.take() {
+                                old.stop();
+                            }
+                            let vol = t_state.read().unwrap().volume;
+                            if let Some(ref s) = sink {
+                                s.set_volume(vol * fade_gain * current_in_gain(&incoming_fade));
+                            }
+                        }
                     },
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+
+                // Drive short hover preview envelope and restore main volume when done
+                if preview_sink.is_some() {
+                    let vol = t_state.read().unwrap().volume;
+                    let mut stop_preview = false;
+                    if let Some((ref ps, started, max_sec)) = preview_sink {
+                        let elapsed = started.elapsed().as_secs_f64();
+                        if ps.empty() || elapsed >= max_sec {
+                            stop_preview = true;
+                        } else {
+                            let fade_in = (elapsed / 0.35).clamp(0.0, 1.0) as f32;
+                            let fade_out = ((max_sec - elapsed) / 0.8).clamp(0.0, 1.0) as f32;
+                            ps.set_volume((vol.max(0.35) * 0.72) * fade_in.min(fade_out));
+                            if let Some(ref s) = sink {
+                                s.set_volume(
+                                    vol * fade_gain * current_in_gain(&incoming_fade) * 0.22,
+                                );
+                            }
+                        }
+                    }
+                    if stop_preview {
+                        if let Some((old, _, _)) = preview_sink.take() {
+                            old.stop();
+                        }
+                        if let Some(ref s) = sink {
+                            s.set_volume(vol * fade_gain * current_in_gain(&incoming_fade));
+                        }
+                    }
+                }
+
+                // Drive dual-deck equal-power crossfade ramps
+                if outgoing_sink.is_some() || incoming_fade.is_some() {
+                    let vol = t_state.read().unwrap().volume;
+                    if let Some((started, dur)) = incoming_fade {
+                        let t = (started.elapsed().as_secs_f32() / dur.max(0.05)).clamp(0.0, 1.0);
+                        let g = (t * std::f32::consts::FRAC_PI_2).sin();
+                        if let Some(ref s) = sink {
+                            s.set_volume(vol * fade_gain * g);
+                        }
+                        if t >= 1.0 {
+                            incoming_fade = None;
+                        }
+                    }
+                    let mut drop_out = false;
+                    if let Some((ref old, started, dur)) = outgoing_sink {
+                        let t = (started.elapsed().as_secs_f32() / dur.max(0.05)).clamp(0.0, 1.0);
+                        let g = (t * std::f32::consts::FRAC_PI_2).cos();
+                        old.set_volume(vol * fade_gain * g);
+                        if t >= 1.0 || old.empty() {
+                            drop_out = true;
+                        }
+                    }
+                    if drop_out {
+                        if let Some((old, _, _)) = outgoing_sink.take() {
+                            old.stop();
+                        }
+                    }
                 }
 
                 // Periodic position & low-latency gapless/crossfade completion check
@@ -670,22 +860,28 @@ impl NativeAudioEngine {
                             let st = t_state.read().unwrap();
                             (st.duration, s.get_pos().as_secs_f64())
                         };
-                        let early_trigger = crossfade_sec > 0.2
+                        let can_cf = t_allow_cf.load(Ordering::Relaxed);
+                        let early_trigger = can_cf
+                            && crossfade_sec > 0.2
                             && !s.is_paused()
                             && dur > (crossfade_sec as f64 + 2.0)
-                            && cur_pos >= dur - (crossfade_sec as f64 * 0.42);
+                            && cur_pos >= dur - (crossfade_sec as f64);
                         if s.empty() || early_trigger {
                             has_active_track = false;
                             {
                                 let mut st = t_state.write().unwrap();
-                                st.playing = false;
-                                st.position = if early_trigger { cur_pos } else { st.duration };
+                                if early_trigger {
+                                    st.position = cur_pos;
+                                } else {
+                                    st.playing = false;
+                                    st.position = st.duration;
+                                }
                                 st.ended_seq += 1;
                                 let _ = t_app.emit("player:state", st.clone());
                             }
                             if let Ok(cb) = t_ended_cb.read() {
                                 if let Some(ref f) = *cb {
-                                    f();
+                                    f(early_trigger);
                                 }
                             }
                         } else if !s.is_paused() {
@@ -752,13 +948,51 @@ impl NativeAudioEngine {
             quality,
             load_gen,
             fade_gen,
+            preview_gen,
+            allow_early_crossfade,
             ended_callback,
         }
     }
 
+    pub fn stop_preview(&self) {
+        self.preview_gen.fetch_add(1, Ordering::SeqCst);
+        let _ = self.cmd_tx.send(AudioCmd::StopPreview);
+    }
+
+    pub async fn start_preview(
+        &self,
+        client: Option<&YandexMusicClient>,
+        track_id: &str,
+        duration_ms: u64,
+    ) -> Result<(), String> {
+        let gen = self.preview_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let cached = ["nq", "hq", "lossless"]
+            .into_iter()
+            .find_map(|q| find_cached_track(track_id, q).map(|(p, _, _)| p));
+        let path = match cached {
+            Some(p) => p,
+            None => Self::download_yandex_track(client, track_id, Quality::Nq).await?,
+        };
+        if self.preview_gen.load(Ordering::SeqCst) != gen {
+            return Ok(());
+        }
+        let dur_sec = duration_ms as f64 / 1000.0;
+        let start_sec = (dur_sec * 0.25).min(30.0);
+        let _ = self.cmd_tx.send(AudioCmd::PlayPreview {
+            path,
+            start_sec,
+            max_sec: 12.0,
+        });
+        Ok(())
+    }
+
+    pub fn set_can_crossfade(&self, allow: bool) {
+        self.allow_early_crossfade.store(allow, Ordering::Relaxed);
+    }
+
     pub fn set_ended_callback<F>(&self, cb: F)
     where
-        F: Fn() + Send + Sync + 'static,
+        F: Fn(bool) + Send + Sync + 'static,
     {
         if let Ok(mut g) = self.ended_callback.write() {
             *g = Some(Box::new(cb));
@@ -920,12 +1154,21 @@ impl NativeAudioEngine {
         title: String,
         duration_ms: u64,
         available: bool,
+        crossfade_overlap: bool,
     ) -> Result<(), String> {
         let gen = self.load_gen.fetch_add(1, Ordering::SeqCst) + 1;
-        // Stop the currently playing track immediately so audio matches the new title/cover.
-        let _ = self.cmd_tx.send(AudioCmd::CancelForNext);
+        let cf_sec = self
+            .dsp_shared
+            .read()
+            .map(|d| d.settings.crossfade_sec)
+            .unwrap_or(0.0);
+        let overlap = crossfade_overlap && cf_sec > 0.2;
+        if !overlap {
+            // Stop the currently playing track immediately so audio matches the new title/cover.
+            let _ = self.cmd_tx.send(AudioCmd::CancelForNext);
+        }
         let q = self.get_quality();
-        {
+        if !overlap {
             let mut st = self.state.write().unwrap();
             st.track_id = Some(track_id.clone());
             st.loading = true;
@@ -1004,6 +1247,7 @@ impl NativeAudioEngine {
                     track_id,
                     duration_sec: duration_ms as f64 / 1000.0,
                     is_bypassed: bypassed || !available,
+                    crossfade_from_active: overlap,
                 });
                 Ok(())
             }

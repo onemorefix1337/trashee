@@ -51,6 +51,18 @@ button {
   opacity: var(--a, 1);
 }
 
+#mini-vis {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 46%;
+  pointer-events: none;
+  opacity: 0.65;
+  z-index: 0;
+}
+
 .bg {
   position: absolute;
   inset: -20px;

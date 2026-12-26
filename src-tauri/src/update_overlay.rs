@@ -2,7 +2,9 @@ use crate::storage::app_data_dir;
 use crate::tray::MAIN_WINDOW_LABEL;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder,
 };
@@ -50,9 +52,26 @@ pub struct JustUpdatedMarker {
 static PENDING_PAYLOAD: Mutex<Option<UpdateOverlayPayload>> = Mutex::new(None);
 static PENDING_UPDATE_INFO: Mutex<Option<(String, [u8; 3])>> = Mutex::new(None);
 static LAST_ACCENT: Mutex<[u8; 3]> = Mutex::new([255, 132, 112]);
+static REAL_OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static REAL_OVERLAY_DONE: AtomicBool = AtomicBool::new(false);
 
 pub fn last_accent() -> [u8; 3] {
     *LAST_ACCENT.lock().unwrap()
+}
+
+pub fn is_real_overlay_active() -> bool {
+    REAL_OVERLAY_ACTIVE.load(Ordering::SeqCst)
+}
+
+pub fn wait_for_real_overlay_exit(max_wait: Duration) {
+    if !REAL_OVERLAY_ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
+    let started = Instant::now();
+    while !REAL_OVERLAY_DONE.load(Ordering::SeqCst) && started.elapsed() < max_wait {
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    REAL_OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
 }
 
 fn just_updated_file() -> std::path::PathBuf {
@@ -153,6 +172,13 @@ fn main_window_logical_rect(app: &AppHandle, mon_x: f64, mon_y: f64, mon_w: f64,
 
 pub fn launch_update_overlay(app: &AppHandle, mode: &str, version: &str, accent: [u8; 3]) {
     *LAST_ACCENT.lock().unwrap() = accent;
+    if mode == "real" {
+        if REAL_OVERLAY_ACTIVE.swap(true, Ordering::SeqCst) {
+            // Already running a real update dissolve overlay; avoid restarting the animation.
+            return;
+        }
+        REAL_OVERLAY_DONE.store(false, Ordering::SeqCst);
+    }
     let ((mx, my, mw, mh), (safe_top, safe_right)) = monitor_bounds_and_insets(app);
     let from_rect = main_window_logical_rect(app, mx, my, mw, mh);
     let payload = UpdateOverlayPayload {
@@ -233,6 +259,8 @@ pub fn get_pending_payload() -> Option<UpdateOverlayPayload> {
 }
 
 pub fn close_update_overlay(app: &AppHandle) {
+    REAL_OVERLAY_DONE.store(true, Ordering::SeqCst);
+    REAL_OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
     // Hide instead of destroy: calling win.destroy() mid-layer-commit crashes WebKit on macOS 27
     // (EXC_BAD_ACCESS in RemoteLayerTreeDrawingAreaProxyMac::didCommitLayerTree).
     if let Some(win) = app.get_webview_window(UPDATE_OVERLAY_LABEL) {

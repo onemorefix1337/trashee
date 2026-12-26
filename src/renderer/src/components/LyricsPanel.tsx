@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import { motion } from 'motion/react'
-import { LYRIC_LEAD_SECONDS, activeLine } from '../../../shared/lrc'
+import { LYRIC_LEAD_SECONDS, activeLine, karaokeWords } from '../../../shared/lrc'
 import type { Lyrics, Track } from '../../../shared/types'
 import { cachedLyrics, loadLyrics, subscribeLyrics } from '../lib/lyrics'
 import { isTauri } from '../lib/tauri-bridge'
@@ -24,6 +24,36 @@ interface Load {
 
 const opacityFor = (distance: number): number =>
   distance === 0 ? 1 : distance === 1 ? 0.6 : distance === 2 ? 0.42 : 0.3
+
+function KaraokeText({
+  line,
+  nextTime
+}: {
+  line: { time: number; text: string; words?: { time: number; end: number; text: string }[] }
+  nextTime?: number
+}): JSX.Element {
+  const position = usePlayer((s) => s.position + LYRIC_LEAD_SECONDS)
+  const words = karaokeWords(line, nextTime, position)
+  if (words.length === 0) return <>♪</>
+  return (
+    <span className="karaoke-line">
+      {words.map((word, idx) => {
+        const pct = Math.round(word.progress * 100)
+        const state = word.progress >= 1 ? 'done' : word.progress > 0 ? 'now' : 'wait'
+        return (
+          <span
+            key={idx}
+            className={`karaoke-word ${state}`}
+            style={{ '--kp': `${pct}%` } as CSSProperties}
+          >
+            {word.text}
+            {idx < words.length - 1 ? ' ' : ''}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
 
 /** Lyrics of the current track: synced lines follow the song and can be clicked to seek, plain text just scrolls. */
 export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
@@ -194,7 +224,11 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
               transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
               onClick={() => seek(line.time)}
             >
-              {line.text || '♪'}
+              {isCur && line.text ? (
+                <KaraokeText line={line} nextTime={lines[i + 1]?.time} />
+              ) : (
+                line.text || '♪'
+              )}
             </motion.p>
           )
         })}

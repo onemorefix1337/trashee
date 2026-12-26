@@ -1,7 +1,13 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { miniShortcut } from '../../../shared/mini'
-import { SPEEDS, closeToTrayOn, type MotionLevel } from '../../../shared/settings'
+import {
+  SIDEBAR_NAV_IDS,
+  SPEEDS,
+  closeToTrayOn,
+  type MotionLevel,
+  type SidebarNavId
+} from '../../../shared/settings'
 import { WHISPER_LANGUAGES, WHISPER_TIERS, type WhisperLanguage, type WhisperTier } from '../../../shared/whisper'
 import { ENROLL_PHRASES, VOICE_COMMANDS, type SpeakerStrictness } from '../../../shared/voice'
 import type { Account, Quality } from '../../../shared/types'
@@ -862,6 +868,7 @@ export default function SettingsPage({
             onChange={(checked) => updateSettings({ sidebarDetached: checked })}
           />
         </Row>
+        <SidebarItemsRow />
         <ExtraVisualAndAudioRows />
       </Section>
 
@@ -1116,6 +1123,100 @@ export default function SettingsPage({
         Яндекс может изменить.
       </p>
     </div>
+  )
+}
+
+const NAV_ITEM_LABELS: Record<SidebarNavId, string> = {
+  player: 'Плеер / Волна',
+  search: 'Поиск',
+  library: 'Коллекция',
+  stats: 'Мой звук'
+}
+
+function SidebarItemsRow(): JSX.Element {
+  const order = useSettings((s) => s.sidebarOrder)
+  const hidden = useSettings((s) => s.sidebarHidden)
+  const move = (idx: number, delta: number): void => {
+    const nextIdx = idx + delta
+    if (nextIdx < 0 || nextIdx >= order.length) return
+    const next = [...order]
+    const [item] = next.splice(idx, 1)
+    next.splice(nextIdx, 0, item)
+    updateSettings({ sidebarOrder: next })
+  }
+  const toggle = (id: SidebarNavId): void => {
+    if (id === 'player') return
+    const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
+    updateSettings({ sidebarHidden: next })
+  }
+  return (
+    <Row
+      title="Пункты панели"
+      hint="Порядок также можно менять перетаскиванием иконок прямо в боковой панели."
+      stacked
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+        {order.map((id, idx) => {
+          const isHidden = hidden.includes(id)
+          return (
+            <div
+              key={id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '6px 10px',
+                borderRadius: 10,
+                background: 'rgba(255,255,255,0.04)'
+              }}
+            >
+              <span style={{ opacity: isHidden ? 0.45 : 1, fontSize: 13 }}>
+                {NAV_ITEM_LABELS[id]}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={idx === 0}
+                  onClick={() => move(idx, -1)}
+                  aria-label="Выше"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={idx === order.length - 1}
+                  onClick={() => move(idx, 1)}
+                  aria-label="Ниже"
+                >
+                  ↓
+                </button>
+                {id !== 'player' && (
+                  <button
+                    type="button"
+                    className={`chip${isHidden ? '' : ' on'}`}
+                    onClick={() => toggle(id)}
+                  >
+                    {isHidden ? 'Скрыт' : 'Показан'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+        <div>
+          <button
+            type="button"
+            className="chip"
+            onClick={() => updateSettings({ sidebarOrder: [...SIDEBAR_NAV_IDS], sidebarHidden: [] })}
+          >
+            Сбросить порядок
+          </button>
+        </div>
+      </div>
+    </Row>
   )
 }
 

@@ -7,6 +7,9 @@ export type VisualizerStyle = 'bars' | 'wave' | 'radial' | 'minimal'
 export type GlassStyle = 'soft' | 'crystal' | 'solid'
 export type AmbientTheme = 'stage' | 'vinyl' | 'cassette' | 'clock'
 export type SidebarDock = 'left' | 'right' | 'top' | 'bottom'
+export type SidebarNavId = 'player' | 'search' | 'library' | 'stats'
+
+export const SIDEBAR_NAV_IDS: SidebarNavId[] = ['player', 'search', 'library', 'stats']
 
 export interface Settings {
   quality: Quality
@@ -17,6 +20,8 @@ export interface Settings {
   sidebarCollapsed: boolean
   sidebarDock: SidebarDock
   sidebarDetached: boolean
+  sidebarOrder: SidebarNavId[]
+  sidebarHidden: SidebarNavId[]
   /** Closing the window hides it and keeps playing; null means the default of the platform. */
   closeToTray: boolean | null
   /** Show what is playing as the user's Discord status. */
@@ -82,6 +87,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sidebarCollapsed: false,
   sidebarDock: 'left',
   sidebarDetached: true,
+  sidebarOrder: ['player', 'search', 'library', 'stats'],
+  sidebarHidden: [],
   closeToTray: null,
   discord: false,
   voice: false,
@@ -160,6 +167,27 @@ export function sanitizeSettings(raw: unknown): Settings {
       ? (input.sidebarDock as SidebarDock)
       : DEFAULT_SETTINGS.sidebarDock,
     sidebarDetached: bool('sidebarDetached', DEFAULT_SETTINGS.sidebarDetached),
+    sidebarOrder: (() => {
+      const seen = new Set<SidebarNavId>()
+      const raw = Array.isArray(input.sidebarOrder) ? input.sidebarOrder : []
+      for (const item of raw) {
+        if (SIDEBAR_NAV_IDS.includes(item as SidebarNavId)) seen.add(item as SidebarNavId)
+      }
+      for (const id of SIDEBAR_NAV_IDS) seen.add(id)
+      return [...seen]
+    })(),
+    sidebarHidden: (() => {
+      const raw = Array.isArray(input.sidebarHidden) ? input.sidebarHidden : []
+      const hidden = [
+        ...new Set(
+          raw.filter(
+            (item): item is SidebarNavId =>
+              SIDEBAR_NAV_IDS.includes(item as SidebarNavId) && item !== 'player'
+          )
+        )
+      ]
+      return hidden
+    })(),
     closeToTray: typeof input.closeToTray === 'boolean' ? input.closeToTray : null,
     discord: bool('discord', DEFAULT_SETTINGS.discord),
     voice: bool('voice', DEFAULT_SETTINGS.voice),

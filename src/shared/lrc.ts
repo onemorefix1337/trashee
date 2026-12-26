@@ -69,3 +69,48 @@ export function miniLine(lyrics: Lyrics | null | undefined, position: number): s
   if (lyrics.text) return 'Текст без синхронизации'
   return lyrics.instrumental ? 'Инструментальный трек' : 'Для этого трека текста нет'
 }
+
+export interface KaraokeWordState {
+  text: string
+  /** 0 = unsung, 0..1 = singing now, 1 = sung. */
+  progress: number
+}
+
+/**
+ * Computes per-word karaoke fill progress for a lyric line at `position` seconds.
+ * Uses exact Whisper word timestamps when present, and falls back to character-weighted
+ * interpolation between `line.time` and `nextLineTime` for regular LRC lines.
+ */
+export function karaokeWords(
+  line: LyricLine,
+  nextLineTime: number | undefined,
+  position: number
+): KaraokeWordState[] {
+  const clamp01 = (v: number): number => Math.min(1, Math.max(0, v))
+  if (line.words && line.words.length > 0) {
+    return line.words.map((w) => {
+      const span = Math.max(0.06, w.end - w.time)
+      return {
+        text: w.text,
+        progress: clamp01((position - w.time) / span)
+      }
+    })
+  }
+
+  const parts = line.text.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return []
+  const rawDur =
+    nextLineTime !== undefined && nextLineTime > line.time
+      ? nextLineTime - line.time
+      : Math.max(2.2, parts.length * 0.45)
+  // Avoid stretching a short line over a long instrumental break.
+  const estDur = Math.min(rawDur, Math.max(2.4, parts.length * 0.8))
+  const totalWeight = parts.reduce((acc, p) => acc + Math.max(2, p.length), 0)
+  let cursor = line.time
+  return parts.map((text) => {
+    const share = (Math.max(2, text.length) / totalWeight) * estDur
+    const progress = clamp01((position - cursor) / Math.max(0.08, share))
+    cursor += share
+    return { text, progress }
+  })
+}

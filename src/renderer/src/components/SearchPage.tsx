@@ -137,6 +137,7 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
               tracks={chart}
               onPlay={(i) => playTracks(chart, i)}
               activeIndex={chart.findIndex((t) => t.id === playingId)}
+              enablePreview
             />
           </motion.div>
         )}
@@ -184,6 +185,7 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
               tracks={tracks}
               onPlay={(i) => playTracks(tracks, i)}
               activeIndex={tracks.findIndex((t) => t.id === playingId)}
+              enablePreview
             />
           </motion.div>
         )}

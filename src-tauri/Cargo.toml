@@ -40,8 +40,19 @@ arboard = "3"
 thiserror = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-cocoa = "0.24"
-objc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString", "NSArray"] }
+objc2-app-kit = { version = "0.3", features = [
+  "NSAnimation",
+  "NSAnimationContext",
+  "NSResponder",
+  "NSView",
+  "NSVisualEffectView",
+  "NSWindow",
+  "NSGraphics",
+  "NSUserInterfaceItemIdentification",
+] }
+objc2-quartz-core = { version = "0.3", features = ["CALayer"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }

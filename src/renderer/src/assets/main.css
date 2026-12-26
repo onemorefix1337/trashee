@@ -2932,6 +2932,28 @@ html[data-hidden='true'] *::after {
   color: #ffffff;
   text-shadow: 0 0 24px rgb(var(--accent) / 0.42);
 }
+.karaoke-word {
+  display: inline;
+  transition: opacity 0.14s ease;
+}
+.karaoke-word.wait {
+  color: rgba(255, 255, 255, 0.42);
+}
+.karaoke-word.done {
+  color: #ffffff;
+}
+.karaoke-word.now {
+  background: linear-gradient(
+    90deg,
+    #ffffff 0%,
+    #ffffff var(--kp, 50%),
+    rgba(255, 255, 255, 0.42) calc(var(--kp, 50%) + 6%),
+    rgba(255, 255, 255, 0.42) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 .lyric-line.past {
   color: rgba(244, 244, 248, 0.65);
 }
@@ -2941,6 +2963,23 @@ html[data-hidden='true'] *::after {
 }
 .lyric-line:hover {
   opacity: 0.9 !important;
+}
+.nav-item.drag-over {
+  outline: 1.5px dashed rgb(var(--accent) / 0.85);
+  outline-offset: -2px;
+  background: rgb(var(--accent) / 0.14);
+}
+.row-preview-badge {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgba(8, 8, 12, 0.56);
+  color: rgb(var(--accent));
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
 }
 .lyrics-plain {
   margin: 0;

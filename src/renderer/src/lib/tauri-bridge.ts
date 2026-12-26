@@ -225,6 +225,12 @@ export const rustWhisper = {
     onTauriEvent<WhisperProgressEvent>('whisper:progress', cb)
 }
 
+export const rustPreview = {
+  start: (trackId: string, durationMs: number): Promise<void> =>
+    invoke('preview_start', { trackId, durationMs }),
+  stop: (): Promise<void> => invoke('preview_stop')
+}
+
 export const rustAudio = {
   syncQueue: (snapshot: Omit<RustQueueSnapshot, 'account'>): Promise<void> =>
     invoke('player_sync_queue', snapshot),

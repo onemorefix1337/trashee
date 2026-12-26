@@ -30,6 +30,8 @@ test('valid settings survive a round trip', () => {
     sidebarCollapsed: true,
     sidebarDock: 'bottom',
     sidebarDetached: false,
+    sidebarOrder: ['library', 'player', 'stats', 'search'],
+    sidebarHidden: ['stats'],
     closeToTray: false,
     discord: true,
     voice: true,
@@ -106,4 +108,13 @@ test('voice sensitivity is kept between 0 and 100 and strictness must be a known
     sanitizeSettings({ voiceSpeakerStrictness: 'paranoid' }).voiceSpeakerStrictness,
     'normal'
   )
+})
+
+test('sidebar order and hidden items are deduplicated and keep player visible', () => {
+  const out = sanitizeSettings({
+    sidebarOrder: ['stats', 'bad', 'stats', 'search'],
+    sidebarHidden: ['player', 'stats', 'bad', 'stats']
+  })
+  assert.deepEqual(out.sidebarOrder, ['stats', 'search', 'player', 'library'])
+  assert.deepEqual(out.sidebarHidden, ['stats'])
 })

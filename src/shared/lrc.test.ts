@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeLine, miniLine, parseLrc } from './lrc.ts'
+import { activeLine, karaokeWords, miniLine, parseLrc } from './lrc.ts'
 
 test('parses stamps with different precision and sorts by time', () => {
   const lines = parseLrc('[00:12.5]second\n[00:03]first\n[01:02.345]third\n[00:20.50]fourth')
@@ -99,4 +99,23 @@ test('without synced lyrics the card says why there is no line', () => {
     miniLine({ synced: null, text: null, source: null }, 3),
     'Для этого трека текста нет'
   )
+})
+
+test('karaokeWords uses exact word timestamps when available and estimates otherwise', () => {
+  const withWords = {
+    time: 10,
+    text: 'привет мир',
+    words: [
+      { time: 10, end: 11, text: 'привет' },
+      { time: 11, end: 12, text: 'мир' }
+    ]
+  }
+  const mid = karaokeWords(withWords, 13, 11.5)
+  assert.equal(mid[0].progress, 1)
+  assert.ok(Math.abs(mid[1].progress - 0.5) < 0.01)
+
+  const estimated = karaokeWords({ time: 0, text: 'ab cd' }, 2, 1)
+  assert.equal(estimated.length, 2)
+  assert.equal(estimated[0].progress, 1)
+  assert.equal(estimated[1].progress, 0)
 })

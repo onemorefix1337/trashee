@@ -119,11 +119,21 @@ export interface Pin {
 export type WaveEvent =
   'radioStarted' | 'trackStarted' | 'trackFinished' | 'skip' | 'like' | 'dislike'
 
+export interface LyricWord {
+  /** Start time in seconds from the start of the track. */
+  time: number
+  /** End time in seconds from the start of the track. */
+  end: number
+  text: string
+}
+
 export interface LyricLine {
   /** Seconds from the start of the track. */
   time: number
   /** Empty for an instrumental gap. */
   text: string
+  /** Optional per-word timings (provided by local Whisper -ojf). */
+  words?: LyricWord[]
 }
 
 /** Where a text came from, shown under it. */

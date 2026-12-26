@@ -94,6 +94,7 @@ export default function SimilarPage({ seed }: { seed: SimilarSeed }): JSX.Elemen
           tracks={tracks}
           onPlay={(i) => playTracks(tracks, i)}
           activeIndex={tracks.findIndex((t) => t.id === playingId)}
+          enablePreview
         />
       )}
     </div>

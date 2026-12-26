@@ -16,130 +16,301 @@ pub fn set_sidebar_vibrancy(
 ) {
     let win = window.clone();
     let _ = window.run_on_main_thread(move || {
-        use cocoa::base::{id, nil};
-        use cocoa::foundation::{NSPoint, NSRect, NSSize, NSString};
-        use objc::runtime::{Object, BOOL, NO, YES};
-        use objc::{class, msg_send, sel, sel_impl};
+        use objc2::rc::Retained;
+        use objc2::{MainThreadMarker, MainThreadOnly};
+        use objc2_app_kit::{
+            NSAnimatablePropertyContainer, NSAnimationContext, NSUserInterfaceItemIdentification,
+            NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+            NSVisualEffectView, NSWindow, NSWindowOrderingMode,
+        };
+        use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-        unsafe {
-            let Ok(ns_win_ptr) = win.ns_window() else {
-                return;
-            };
-            let ns_win = ns_win_ptr as *mut Object;
-            if ns_win.is_null() {
-                return;
-            }
-            let content_view: *mut Object = msg_send![ns_win, contentView];
-            if content_view.is_null() {
-                return;
-            }
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
 
-            let target_id: id = NSString::alloc(nil).init_str(SIDEBAR_VIBRANCY_ID);
-            let subviews: *mut Object = msg_send![content_view, subviews];
-            let count: usize = msg_send![subviews, count];
-            let mut effect_view: *mut Object = std::ptr::null_mut();
-            for i in 0..count {
-                let sv: *mut Object = msg_send![subviews, objectAtIndex: i];
-                if sv.is_null() {
-                    continue;
+        let Ok(ns_win_ptr) = win.ns_window() else {
+            return;
+        };
+        if ns_win_ptr.is_null() {
+            return;
+        }
+        // SAFETY: Tauri returns a valid NSWindow pointer for the lifetime of this main-thread closure.
+        let ns_win: &NSWindow = unsafe { &*(ns_win_ptr as *const NSWindow) };
+        let Some(content_view): Option<Retained<NSView>> = ns_win.contentView() else {
+            return;
+        };
+
+        let target_id = NSString::from_str(SIDEBAR_VIBRANCY_ID);
+        let subviews = content_view.subviews();
+        let mut existing: Option<Retained<NSVisualEffectView>> = None;
+        for sv in subviews.iter() {
+            if let Some(sv_id) = sv.identifier() {
+                if sv_id.isEqualToString(&target_id) {
+                    existing = sv.downcast::<NSVisualEffectView>().ok();
+                    break;
                 }
-                let sv_id: *mut Object = msg_send![sv, identifier];
-                if !sv_id.is_null() {
-                    let eq: BOOL = msg_send![sv_id, isEqualToString: target_id];
-                    if eq == YES {
-                        effect_view = sv;
-                        break;
-                    }
+            }
+        }
+
+        if !visible || width < 4.0 || height < 4.0 {
+            if let Some(effect_view) = existing {
+                if !effect_view.isHidden() {
+                    NSAnimationContext::beginGrouping();
+                    let ctx = NSAnimationContext::currentContext();
+                    ctx.setDuration(0.22);
+                    effect_view.animator().setAlphaValue(0.0);
+                    NSAnimationContext::endGrouping();
                 }
             }
+            return;
+        }
 
-            if !visible || width < 4.0 || height < 4.0 {
-                if !effect_view.is_null() {
-                    let was_hidden: BOOL = msg_send![effect_view, isHidden];
-                    if was_hidden == NO {
-                        let ctx_cls = class!(NSAnimationContext);
-                        let _: () = msg_send![ctx_cls, beginGrouping];
-                        let cur_ctx: *mut Object = msg_send![ctx_cls, currentContext];
-                        let _: () = msg_send![cur_ctx, setDuration: 0.22f64];
-                        let animator: *mut Object = msg_send![effect_view, animator];
-                        let _: () = msg_send![animator, setAlphaValue: 0.0f64];
-                        let _: () = msg_send![ctx_cls, endGrouping];
-                    }
-                }
-                let _: () = msg_send![target_id, release];
-                return;
-            }
+        let bounds = content_view.bounds();
+        let cy = if content_view.isFlipped() {
+            y
+        } else {
+            bounds.size.height - y - height
+        };
+        let frame = NSRect::new(NSPoint::new(x, cy), NSSize::new(width, height));
 
-            let bounds: NSRect = msg_send![content_view, bounds];
-            let is_flipped: BOOL = msg_send![content_view, isFlipped];
-            let cy = if is_flipped == YES {
-                y
-            } else {
-                bounds.size.height - y - height
-            };
-            let frame = NSRect::new(NSPoint::new(x, cy), NSSize::new(width, height));
-
-            let mut newly_shown = false;
-            if effect_view.is_null() {
-                let cls = class!(NSVisualEffectView);
-                let alloc: *mut Object = msg_send![cls, alloc];
-                effect_view = msg_send![alloc, initWithFrame: frame];
-                if effect_view.is_null() {
-                    let _: () = msg_send![target_id, release];
-                    return;
-                }
-                // NSUserInterfaceItemIdentification.identifier (supported on every NSView!)
-                let _: () = msg_send![effect_view, setIdentifier: target_id];
-                // 13 = NSVisualEffectMaterialHUDWindow (dark translucent frosted glass)
-                let _: () = msg_send![effect_view, setMaterial: 13isize];
-                // 0 = NSVisualEffectBlendingModeBehindWindow (blurs actual desktop wallpaper)
-                let _: () = msg_send![effect_view, setBlendingMode: 0isize];
-                // 1 = NSVisualEffectStateActive (stays frosted even when window is unfocused)
-                let _: () = msg_send![effect_view, setState: 1isize];
-                let _: () = msg_send![effect_view, setWantsLayer: YES];
-                let _: () = msg_send![effect_view, setAutoresizingMask: 0usize];
-                let _: () = msg_send![effect_view, setAlphaValue: 0.0f64];
-                // -1 = NSWindowBelow relative to nil -> always behind the WKWebView
-                let _: () = msg_send![
-                    content_view,
-                    addSubview: effect_view
-                    positioned: -1isize
-                    relativeTo: nil
-                ];
-                let _: () = msg_send![effect_view, release];
-                newly_shown = true;
-            } else {
-                let was_hidden: BOOL = msg_send![effect_view, isHidden];
-                let cur_alpha: f64 = msg_send![effect_view, alphaValue];
-                if was_hidden == YES || cur_alpha < 0.95 {
+        let mut newly_shown = false;
+        let effect_view = match existing {
+            Some(ev) => {
+                if ev.isHidden() || ev.alphaValue() < 0.95 {
                     newly_shown = true;
                 }
+                ev
             }
+            None => {
+                let ev = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
+                ev.setIdentifier(Some(&target_id));
+                ev.setMaterial(NSVisualEffectMaterial::HUDWindow);
+                ev.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+                ev.setState(NSVisualEffectState::Active);
+                ev.setWantsLayer(true);
+                ev.setAutoresizingMask(objc2_app_kit::NSAutoresizingMaskOptions::empty());
+                ev.setAlphaValue(0.0);
+                content_view.addSubview_positioned_relativeTo(
+                    &ev,
+                    NSWindowOrderingMode::Below,
+                    None,
+                );
+                newly_shown = true;
+                ev
+            }
+        };
 
-            let _: () = msg_send![target_id, release];
-            let _: () = msg_send![effect_view, setFrame: frame];
-            let _: () = msg_send![effect_view, setHidden: NO];
-            let layer: *mut Object = msg_send![effect_view, layer];
-            if !layer.is_null() {
-                let _: () = msg_send![layer, setCornerRadius: radius];
-                let _: () = msg_send![layer, setMasksToBounds: YES];
-            }
-            if newly_shown {
-                let ctx_cls = class!(NSAnimationContext);
-                let _: () = msg_send![ctx_cls, beginGrouping];
-                let cur_ctx: *mut Object = msg_send![ctx_cls, currentContext];
-                let _: () = msg_send![cur_ctx, setDuration: 0.26f64];
-                let animator: *mut Object = msg_send![effect_view, animator];
-                let _: () = msg_send![animator, setAlphaValue: 1.0f64];
-                let _: () = msg_send![ctx_cls, endGrouping];
-            } else {
-                let _: () = msg_send![effect_view, setAlphaValue: 1.0f64];
-            }
+        effect_view.setFrame(frame);
+        effect_view.setHidden(false);
+        if let Some(layer) = effect_view.layer() {
+            layer.setCornerRadius(radius);
+            layer.setMasksToBounds(true);
+        }
+
+        if newly_shown {
+            NSAnimationContext::beginGrouping();
+            let ctx = NSAnimationContext::currentContext();
+            ctx.setDuration(0.26);
+            effect_view.animator().setAlphaValue(1.0);
+            NSAnimationContext::endGrouping();
+        } else {
+            effect_view.setAlphaValue(1.0);
         }
     });
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod win_acrylic {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    use windows_sys::Win32::Foundation::{HWND, POINT};
+    use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, CreateRoundRectRgn, SetWindowRgn};
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, IsWindow, RegisterClassW, SetWindowPos, ShowWindow,
+        SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT, WS_POPUP,
+    };
+
+    const CLASS_NAME: &[u16] = &[
+        b'T' as u16, b'r' as u16, b'a' as u16, b's' as u16, b'h' as u16, b'e' as u16,
+        b'e' as u16, b'V' as u16, b'i' as u16, b'b' as u16, b'r' as u16, b'a' as u16,
+        b'n' as u16, b'c' as u16, b'y' as u16, 0,
+    ];
+
+    static BACKDROP_HWND: AtomicIsize = AtomicIsize::new(0);
+    static CLASS_REGISTERED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attribute: u32,
+        data: *mut c_void,
+        size_of_data: usize,
+    }
+
+    type SetWindowCompositionAttributeFn =
+        unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> i32;
+
+    unsafe fn apply_acrylic(hwnd: HWND) {
+        let user32_name: [u16; 11] = [
+            b'u' as u16, b's' as u16, b'e' as u16, b'r' as u16, b'3' as u16, b'2' as u16,
+            b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0,
+        ];
+        let h_user32 = GetModuleHandleW(user32_name.as_ptr());
+        if h_user32.is_null() {
+            return;
+        }
+        let proc = GetProcAddress(h_user32, b"SetWindowCompositionAttribute\0".as_ptr());
+        let Some(proc_addr) = proc else {
+            return;
+        };
+        let set_attr: SetWindowCompositionAttributeFn = std::mem::transmute(proc_addr);
+
+        // 4 = ACCENT_ENABLE_ACRYLICBLURBEHIND (Win10 1803+ & Win11)
+        // Dark translucent tint ABGR (0xAA alpha, #121218)
+        let mut policy = AccentPolicy {
+            accent_state: 4,
+            accent_flags: 2,
+            gradient_color: 0xAA_18_12_12,
+            animation_id: 0,
+        };
+        let mut data = WindowCompositionAttribData {
+            attribute: 19, // WCA_ACCENT_POLICY
+            data: (&mut policy as *mut AccentPolicy).cast(),
+            size_of_data: std::mem::size_of::<AccentPolicy>(),
+        };
+        let ok = set_attr(hwnd, &mut data);
+        if ok == 0 {
+            // Fallback: 3 = ACCENT_ENABLE_BLURBEHIND
+            policy.accent_state = 3;
+            let _ = set_attr(hwnd, &mut data);
+        }
+    }
+
+    unsafe fn ensure_backdrop(owner: HWND) -> HWND {
+        let existing = BACKDROP_HWND.load(Ordering::Relaxed) as HWND;
+        if !existing.is_null() && IsWindow(existing) != 0 {
+            return existing;
+        }
+        let hinst = GetModuleHandleW(std::ptr::null());
+        if !CLASS_REGISTERED.swap(true, Ordering::SeqCst) {
+            let wc = WNDCLASSW {
+                style: 0,
+                lpfnWndProc: Some(DefWindowProcW),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: hinst,
+                hIcon: std::ptr::null_mut(),
+                hCursor: std::ptr::null_mut(),
+                hbrBackground: std::ptr::null_mut(),
+                lpszMenuName: std::ptr::null(),
+                lpszClassName: CLASS_NAME.as_ptr(),
+            };
+            let _ = RegisterClassW(&wc);
+        }
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            CLASS_NAME.as_ptr(),
+            CLASS_NAME.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            owner,
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        );
+        if !hwnd.is_null() {
+            apply_acrylic(hwnd);
+            BACKDROP_HWND.store(hwnd as isize, Ordering::Relaxed);
+        }
+        hwnd
+    }
+
+    pub fn update(
+        main_hwnd: HWND,
+        scale: f64,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        radius: f64,
+        visible: bool,
+    ) {
+        unsafe {
+            if !visible || width < 4.0 || height < 4.0 {
+                let existing = BACKDROP_HWND.load(Ordering::Relaxed) as HWND;
+                if !existing.is_null() && IsWindow(existing) != 0 {
+                    ShowWindow(existing, SW_HIDE);
+                }
+                return;
+            }
+            let backdrop = ensure_backdrop(main_hwnd);
+            if backdrop.is_null() {
+                return;
+            }
+            let mut pt = POINT {
+                x: (x * scale).round() as i32,
+                y: (y * scale).round() as i32,
+            };
+            ClientToScreen(main_hwnd, &mut pt);
+            let pw = (width * scale).round() as i32;
+            let ph = (height * scale).round() as i32;
+            let pr = (radius * scale * 2.0).round() as i32;
+
+            let rgn = CreateRoundRectRgn(0, 0, pw + 1, ph + 1, pr, pr);
+            if !rgn.is_null() {
+                let _ = SetWindowRgn(backdrop, rgn, 1);
+            }
+            // Place directly beneath main_hwnd so WebView2 renders crisp UI over Acrylic.
+            // In Win32 Z-order, hwndInsertAfter precedes hwnd (so backdrop sits behind main_hwnd).
+            SetWindowPos(
+                backdrop,
+                main_hwnd,
+                pt.x,
+                pt.y,
+                pw,
+                ph,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn set_sidebar_vibrancy(
+    window: WebviewWindow,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    radius: f64,
+    visible: bool,
+) {
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(hwnd) = win.hwnd() else {
+            return;
+        };
+        let scale = win.scale_factor().unwrap_or(1.0);
+        win_acrylic::update(hwnd.0 as _, scale, x, y, width, height, radius, visible);
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[tauri::command]
 pub fn set_sidebar_vibrancy(
     _window: WebviewWindow,

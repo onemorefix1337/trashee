@@ -1,5 +1,10 @@
-import { useState, type JSX } from 'react'
+import { useRef, useState, type JSX } from 'react'
 import { motion } from 'motion/react'
+import {
+  decodeAudioPreset,
+  encodeAudioPresetCode,
+  encodeAudioPresetJson
+} from '../../../shared/audio-preset'
 import { DSP_PRESETS, sanitizeDsp, type BassMode, type DspSettings } from '../../../shared/dsp'
 import { EQ_BANDS, EQ_LIMIT_DB, EQ_PRESETS } from '../../../shared/settings'
 import { playUiSound } from '../lib/ui-sounds'
@@ -138,6 +143,7 @@ export default function AudioRackPanel(): JSX.Element {
   const eqGains = useSettings((s) => s.eqGains)
   const dsp = useDsp((s) => s)
   const [proOpen, setProOpen] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const setBand = (band: number, gain: number): void => {
     updateSettings({
@@ -155,33 +161,52 @@ export default function AudioRackPanel(): JSX.Element {
     showToast(`Аудио-профиль: ${p.label}`)
   }
 
-  const exportPreset = async (): Promise<void> => {
-    const data = JSON.stringify({ eqGains, eqPreset, dsp }, null, 2)
+  const applyImported = (raw: string): boolean => {
+    const parsed = decodeAudioPreset(raw)
+    if (!parsed) return false
+    if (parsed.dsp) replaceDsp(sanitizeDsp(parsed.dsp))
+    updateSettings({
+      eqPreset: parsed.eqPreset,
+      eqGains: parsed.eqGains
+    })
+    return true
+  }
+
+  const exportCode = async (): Promise<void> => {
+    const code = encodeAudioPresetCode({ eqGains, eqPreset, dsp })
     try {
-      await window.api.copy(data)
+      await window.api.copy(code)
       playUiSound('confirm')
-      showToast('Пресет скопирован в буфер (JSON)')
+      showToast('Код пресета скопирован')
     } catch {
-      showToast('Не удалось скопировать пресет')
+      showToast('Не удалось скопировать код')
     }
+  }
+
+  const exportFile = (): void => {
+    const json = encodeAudioPresetJson({ eqGains, eqPreset, dsp })
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `trashee-audio-${eqPreset || 'preset'}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    playUiSound('confirm')
+    showToast('Файл пресета сохранён')
   }
 
   const importPreset = async (): Promise<void> => {
     try {
       const raw = await navigator.clipboard.readText()
-      const parsed = JSON.parse(raw) as { dsp?: unknown; eqGains?: unknown; eqPreset?: string }
-      if (parsed.dsp) replaceDsp(sanitizeDsp(parsed.dsp))
-      if (Array.isArray(parsed.eqGains) && parsed.eqGains.length === EQ_BANDS.length) {
-        updateSettings({
-          eqPreset: parsed.eqPreset ?? 'custom',
-          eqGains: parsed.eqGains.map((v) => Number(v) || 0)
-        })
+      if (applyImported(raw)) {
+        playUiSound('confirm')
+        showToast('Пресет импортирован из буфера')
+        return
       }
-      playUiSound('confirm')
-      showToast('Пресет импортирован из буфера')
+      fileInputRef.current?.click()
     } catch {
-      playUiSound('error')
-      showToast('В буфере нет корректного JSON-пресета')
+      fileInputRef.current?.click()
     }
   }
 
@@ -209,12 +234,35 @@ export default function AudioRackPanel(): JSX.Element {
           >
             {proOpen ? 'Скрыть Pro' : 'Pro-модули'}
           </button>
-          <button type="button" className="chip" onClick={() => void exportPreset()}>
-            Копировать JSON
+          <button type="button" className="chip" onClick={() => void exportCode()}>
+            Код
+          </button>
+          <button type="button" className="chip" onClick={exportFile}>
+            JSON
           </button>
           <button type="button" className="chip" onClick={() => void importPreset()}>
             Импорт
           </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json,text/plain"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              void file.text().then((txt) => {
+                if (applyImported(txt)) {
+                  playUiSound('confirm')
+                  showToast('Пресет загружен из файла')
+                } else {
+                  playUiSound('error')
+                  showToast('Неверный формат пресета')
+                }
+              })
+            }}
+          />
         </div>
       </div>
 

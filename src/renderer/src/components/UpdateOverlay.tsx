@@ -466,22 +466,31 @@ export default function UpdateOverlay(): JSX.Element {
       })
       .catch(() => {})
 
+    const applyUpdateState = (st: UpdateState): void => {
+      if (st.status === 'downloading') {
+        const pct = st.total > 0 ? Math.min(99, (st.received / st.total) * 100) : 20
+        realPercentRef.current = Math.max(realPercentRef.current, pct)
+      } else if (st.status === 'ready') {
+        realPercentRef.current = 100
+        realReadyRef.current = true
+      } else if (st.status === 'error') {
+        realErrorRef.current = st.error ?? 'Не удалось обновить'
+      }
+    }
+
+    void invoke<UpdateState>('update_get')
+      .then((initialState) => {
+        if (!cancelled && initialState) applyUpdateState(initialState)
+      })
+      .catch(() => {})
+
     void Promise.all([
       listen<UpdateOverlayPayload>('update:overlay-start', (ev) => {
         started = false
         applyStart(ev.payload)
       }),
       listen<UpdateState>('update:state', (ev) => {
-        const st = ev.payload
-        if (st.status === 'downloading') {
-          const pct = st.total > 0 ? Math.min(99, (st.received / st.total) * 100) : 20
-          realPercentRef.current = Math.max(realPercentRef.current, pct)
-        } else if (st.status === 'ready') {
-          realPercentRef.current = 100
-          realReadyRef.current = true
-        } else if (st.status === 'error') {
-          realErrorRef.current = st.error ?? 'Не удалось обновить'
-        }
+        applyUpdateState(ev.payload)
       })
     ]).then(([offStart, offUpd]) => {
       if (cancelled) {

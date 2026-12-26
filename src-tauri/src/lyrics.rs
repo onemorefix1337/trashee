@@ -110,6 +110,7 @@ pub fn parse_lrc(source: &str) -> Vec<LyricLine> {
         .map(|(t, text)| LyricLine {
             time: (t - offset_ms / 1000.0).max(0.0),
             text,
+            words: None,
         })
         .collect();
     parsed.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
@@ -490,10 +491,12 @@ mod tests {
             LyricLine {
                 time: 1.25,
                 text: "One".into(),
+                words: None,
             },
             LyricLine {
                 time: 62.5,
                 text: "Two".into(),
+                words: None,
             },
         ];
         assert!(is_meaningful_lrc(&lines, 180.0));

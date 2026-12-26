@@ -1,5 +1,6 @@
-import { installTauriMiniBridge } from '../lib/tauri-bridge'
+import { installTauriMiniBridge, isTauri, rustAudio } from '../lib/tauri-bridge'
 import { installWebviewGuard } from '../lib/webview-guard'
+import { createBarsWebGL } from '../lib/webgl-vis'
 import {
   MINI_LYRICS_HEIGHT,
   miniArtSize,
@@ -30,6 +31,48 @@ const bars = [...document.querySelectorAll<HTMLElement>('.bar')]
 const playButton = $('pbtn')
 const likeButton = $('btn-like')
 const expandButton = $('expand')
+const miniVisCanvas = document.getElementById('mini-vis') as HTMLCanvasElement | null
+const VIS_BARS = 40
+const miniGlVis = miniVisCanvas ? createBarsWebGL(miniVisCanvas, VIS_BARS) : null
+const miniLevels = new Float32Array(VIS_BARS)
+let miniAccentRgb: [number, number, number] = [192, 132, 252]
+let miniSpectrum: number[] | null = null
+let miniVisRaf = 0
+let miniIsPlaying = false
+
+function resizeMiniVis(): void {
+  if (!miniVisCanvas || !miniGlVis) return
+  const ratio = Math.min(window.devicePixelRatio || 1, 2)
+  const rect = miniVisCanvas.getBoundingClientRect()
+  miniGlVis.resize(Math.max(1, Math.round(rect.width * ratio)), Math.max(1, Math.round(rect.height * ratio)))
+}
+
+function drawMiniVis(): void {
+  miniVisRaf = 0
+  if (!miniGlVis || document.hidden) return
+  let peak = 0
+  for (let i = 0; i < VIS_BARS; i++) {
+    const srcIdx = miniSpectrum ? Math.min(miniSpectrum.length - 1, Math.floor((i / VIS_BARS) * miniSpectrum.length)) : 0
+    const target = miniIsPlaying && miniSpectrum && miniSpectrum.length > 0 ? (miniSpectrum[srcIdx] ?? 0) / 255 : 0
+    miniLevels[i] = Math.max(target, miniLevels[i] * 0.88)
+    peak = Math.max(peak, miniLevels[i])
+  }
+  miniGlVis.render(miniLevels, miniAccentRgb, 0)
+  if (miniIsPlaying || peak > 0.01) {
+    miniVisRaf = requestAnimationFrame(drawMiniVis)
+  }
+}
+
+if (miniGlVis && miniVisCanvas) {
+  new ResizeObserver(resizeMiniVis).observe(miniVisCanvas)
+  resizeMiniVis()
+  if (isTauri) {
+    rustAudio.onSpectrum((bars) => {
+      miniSpectrum = bars
+      if (!miniVisRaf && !document.hidden) miniVisRaf = requestAnimationFrame(drawMiniVis)
+    })
+  }
+}
 
 /** Fades a line out, swaps its text, and slides it back in; nothing happens if the text is the same. */
 function setText(element: HTMLElement, text: string): void {
@@ -49,11 +92,13 @@ function setAccent(rgb: [number, number, number] | null): void {
   const style = document.documentElement.style
   if (!rgb) {
     style.removeProperty('--ac')
+    miniAccentRgb = [192, 132, 252]
     return
   }
   const peak = Math.max(...rgb) || 1
   const gain = Math.min(255 / peak, ACCENT_BOOST)
   const [r, g, b] = rgb.map((channel) => Math.min(255, Math.round(channel * gain)))
+  miniAccentRgb = [r, g, b]
   style.setProperty('--ac', `rgb(${r}, ${g}, ${b})`)
 }
 
@@ -129,9 +174,14 @@ function render(track: MiniTrack | null): void {
   const playing = track?.playing === true
   if (playing !== lastPlaying) {
     lastPlaying = playing
+    miniIsPlaying = playing
     $('i-play').style.display = playing ? 'none' : ''
     $('i-pause').style.display = playing ? '' : 'none'
     artWrap.classList.toggle('playing', playing)
+    if (miniGlVis && isTauri) {
+      void rustAudio.setVisualizerActive(playing && !document.hidden)
+      if (playing && !miniVisRaf) miniVisRaf = requestAnimationFrame(drawMiniVis)
+    }
   }
   bars.forEach((bar) => bar.classList.toggle('p', !playing))
   eq.classList.toggle('on', playing && !!track?.coverUri)
@@ -192,10 +242,21 @@ window.mini.onShow(() => {
   shell.style.animation = 'none'
   void shell.offsetWidth
   shell.style.animation = ''
+  if (miniGlVis && isTauri && miniIsPlaying) {
+    void rustAudio.setVisualizerActive(true)
+    if (!miniVisRaf) miniVisRaf = requestAnimationFrame(drawMiniVis)
+  }
 })
 window.mini.onHide(() => {
+  if (miniGlVis && isTauri) void rustAudio.setVisualizerActive(false)
   shell.classList.add('out')
   setTimeout(() => window.mini.hidden(), HIDE_ANIMATION_MS)
+})
+document.addEventListener('visibilitychange', () => {
+  if (!miniGlVis || !isTauri) return
+  const active = miniIsPlaying && !document.hidden
+  void rustAudio.setVisualizerActive(active)
+  if (active && !miniVisRaf) miniVisRaf = requestAnimationFrame(drawMiniVis)
 })
 
 render(null)
