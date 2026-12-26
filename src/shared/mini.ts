@@ -104,9 +104,7 @@ export function mergeMiniLook(current: MiniLook, patch: unknown): MiniLook {
   }
   const { width, height, opacity } = MINI_LIMITS
   const shape: MiniShape =
-    input.shape === 'notch' || input.shape === 'card'
-      ? input.shape
-      : (current.shape ?? 'card')
+    input.shape === 'notch' || input.shape === 'card' ? input.shape : (current.shape ?? 'card')
   return {
     opacity: number('opacity', current.opacity, opacity.min, opacity.max, 2),
     width: number('width', current.width, width.min, width.max),

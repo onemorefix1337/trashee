@@ -1,5 +1,10 @@
 import { useSyncExternalStore } from 'react'
-import { WHISPER_TIERS, type WhisperProgressEvent, type WhisperStatus, type WhisperTier } from '../../../shared/whisper'
+import {
+  WHISPER_TIERS,
+  type WhisperProgressEvent,
+  type WhisperStatus,
+  type WhisperTier
+} from '../../../shared/whisper'
 import type { Lyrics, Track } from '../../../shared/types'
 import { clearCachedLyrics, setCachedLyrics } from '../lib/lyrics'
 import { isTauri, rustWhisper } from '../lib/tauri-bridge'
@@ -135,10 +140,7 @@ export async function removeWhisperModel(tier: WhisperTier): Promise<void> {
   }
 }
 
-export async function transcribeWithWhisper(
-  track: Track,
-  force = true
-): Promise<Lyrics | null> {
+export async function transcribeWithWhisper(track: Track, force = true): Promise<Lyrics | null> {
   if (!isTauri) return null
   initWhisperStore()
   const settings = getSettings()

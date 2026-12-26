@@ -31,7 +31,9 @@ export function PairingCode({
   useEffect(() => {
     const payload =
       pairing.qrPayload ||
-      (pairing.addresses[0] ? `trashee-sync://${pairing.addresses[0]}?code=${pairing.code}` : pairing.code)
+      (pairing.addresses[0]
+        ? `trashee-sync://${pairing.addresses[0]}?code=${pairing.code}`
+        : pairing.code)
     let cancelled = false
     void QRCode.toDataURL(payload, {
       width: 148,
@@ -61,9 +63,7 @@ export function PairingCode({
           {formatCountdown(left)}.
         </div>
         {pairing.addresses.length > 0 && (
-          <div className="muted small">
-            Адрес: {pairing.addresses.join(' или ')}
-          </div>
+          <div className="muted small">Адрес: {pairing.addresses.join(' или ')}</div>
         )}
       </div>
     </div>

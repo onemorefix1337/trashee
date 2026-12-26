@@ -288,9 +288,7 @@ export default function TrackList({
               setDragOver(null)
             }}
             previewing={previewId === track.id}
-            onHoverEnter={
-              enablePreview && index !== activeIndex ? startPreviewHover : undefined
-            }
+            onHoverEnter={enablePreview && index !== activeIndex ? startPreviewHover : undefined}
             onHoverLeave={enablePreview ? stopPreview : undefined}
           />
         ))}

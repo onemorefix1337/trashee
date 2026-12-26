@@ -320,7 +320,9 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   box-shadow:
     0 28px 72px rgba(0, 0, 0, 0.6),
     inset 0 1px 0 var(--glass-sheen, rgba(255, 255, 255, 0.14));
-  transition: background 0.22s ease, border-color 0.22s ease;
+  transition:
+    background 0.22s ease,
+    border-color 0.22s ease;
 }
 
 .hud-glass-sheen {
@@ -1746,7 +1748,9 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   height: 56%;
   border-radius: 999px;
   overflow: hidden;
-  box-shadow: 0 0 0 4px rgba(10, 10, 14, 0.9), 0 0 28px rgba(0, 0, 0, 0.65);
+  box-shadow:
+    0 0 0 4px rgba(10, 10, 14, 0.9),
+    0 0 28px rgba(0, 0, 0, 0.65);
   animation: hud-ambient-spin 16s linear infinite;
   animation-play-state: paused;
 }
@@ -1808,7 +1812,9 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   padding: 18px 18px 66px;
   background: linear-gradient(160deg, rgba(32, 30, 44, 0.94), rgba(14, 14, 20, 0.96));
   border: 1.5px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 32px 88px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 32px 88px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .hud-ambient-art-wrap.is-cassette .hud-ambient-art {
@@ -1843,7 +1849,12 @@ html[data-platform='darwin'] .hud-root:not(.hud-overlay) {
   flex: 1;
   height: 12px;
   border-radius: 6px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.08), rgba(var(--hud-accent), 0.35), rgba(255, 255, 255, 0.08));
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08),
+    rgba(var(--hud-accent), 0.35),
+    rgba(255, 255, 255, 0.08)
+  );
 }
 
 .ambient-reel {

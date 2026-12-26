@@ -246,9 +246,13 @@ export default function HudSpectrum({
             const bw = Math.max(2, step * 0.56)
             ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${variant === 'dock' ? 0.3 : variant === 'fullscreen' ? 0.2 : 0.36})`
             for (let i = 0; i < count; i++) {
-              const u = curStyle === 'radial' ? Math.abs(i / (count - 1) - 0.5) * 2 : i / (count - 1)
+              const u =
+                curStyle === 'radial' ? Math.abs(i / (count - 1) - 0.5) * 2 : i / (count - 1)
               const bIdx = Math.min(BANDS - 1, Math.floor(u * (BANDS - 1)))
-              const env = envLut[Math.min(CURVE_POINTS - 1, Math.floor((i / (count - 1)) * (CURVE_POINTS - 1)))]
+              const env =
+                envLut[
+                  Math.min(CURVE_POINTS - 1, Math.floor((i / (count - 1)) * (CURVE_POINTS - 1)))
+                ]
               const bh = Math.max(2, blurred[bIdx] * (0.4 + env * 0.65) * amp * 0.92)
               const x = i * step + (step - bw) * 0.5
               const y = curStyle === 'radial' ? (height - bh) * 0.68 : baseY - bh

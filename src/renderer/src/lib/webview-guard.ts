@@ -3,7 +3,10 @@ type Editable = HTMLInputElement | HTMLTextAreaElement
 const isEditable = (target: EventTarget | null): target is Editable => {
   if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return false
   if (target.disabled || target.readOnly) return false
-  return target instanceof HTMLTextAreaElement || !/^(range|checkbox|radio|file|button|submit)$/.test(target.type)
+  return (
+    target instanceof HTMLTextAreaElement ||
+    !/^(range|checkbox|radio|file|button|submit)$/.test(target.type)
+  )
 }
 
 let activeMenu: HTMLElement | null = null
@@ -82,7 +85,9 @@ async function writeClipboard(text: string): Promise<void> {
 
 function replaceRange(input: Editable, start: number, end: number, text: string): void {
   const proto =
-    input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    input instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype
   const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
   const next = input.value.slice(0, start) + text + input.value.slice(end)
   if (setter) setter.call(input, next)

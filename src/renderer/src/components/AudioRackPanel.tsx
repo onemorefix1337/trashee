@@ -71,9 +71,22 @@ function EqCurve({
           <stop offset="100%" stopColor="rgb(var(--accent) / 0.0)" />
         </linearGradient>
       </defs>
-      <line x1={padX} y1={h / 2} x2={w - padX} y2={h / 2} stroke="rgba(255,255,255,0.12)" strokeDasharray="3 4" />
+      <line
+        x1={padX}
+        y1={h / 2}
+        x2={w - padX}
+        y2={h / 2}
+        stroke="rgba(255,255,255,0.12)"
+        strokeDasharray="3 4"
+      />
       <path d={fillPath} fill="url(#rackCurveFill)" />
-      <path d={linePath} fill="none" stroke="rgb(var(--accent))" strokeWidth="2.4" strokeLinecap="round" />
+      <path
+        d={linePath}
+        fill="none"
+        stroke="rgb(var(--accent))"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
       {points.map((p, i) => (
         <g key={i}>
           <circle
@@ -305,7 +318,9 @@ export default function AudioRackPanel(): JSX.Element {
       <div className="eq-bands">
         {EQ_BANDS.map((hz, band) => (
           <label key={hz} className="eq-band">
-            <span className="eq-gain">{eqGains[band] > 0 ? `+${eqGains[band]}` : eqGains[band]}</span>
+            <span className="eq-gain">
+              {eqGains[band] > 0 ? `+${eqGains[band]}` : eqGains[band]}
+            </span>
             <input
               type="range"
               className="eq-slider"
@@ -544,7 +559,13 @@ export default function AudioRackPanel(): JSX.Element {
               min={-1}
               max={1}
               step={0.05}
-              format={(v) => (Math.abs(v) < 0.02 ? 'Центр' : v < 0 ? `L ${Math.round(-v * 100)}%` : `R ${Math.round(v * 100)}%`)}
+              format={(v) =>
+                Math.abs(v) < 0.02
+                  ? 'Центр'
+                  : v < 0
+                    ? `L ${Math.round(-v * 100)}%`
+                    : `R ${Math.round(v * 100)}%`
+              }
               onChange={(v) => patch({ pan: v })}
             />
           </div>

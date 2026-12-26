@@ -1,5 +1,12 @@
 import type { PresenceInfo } from './discord'
-import type { MiniAnchor, MiniCommand, MiniConfig, MiniLook, MiniTrack, NotchGeometry } from './mini'
+import type {
+  MiniAnchor,
+  MiniCommand,
+  MiniConfig,
+  MiniLook,
+  MiniTrack,
+  NotchGeometry
+} from './mini'
 import type { DeviceRef, DeviceStatus, Handoff, NowPlaying, SyncCommand, SyncStatus } from './sync'
 import type {
   Account,

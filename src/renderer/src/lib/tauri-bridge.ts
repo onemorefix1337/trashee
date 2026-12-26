@@ -1,7 +1,13 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { Api, MiniApi } from '../../../shared/api'
-import type { MiniCommand, MiniConfig, MiniLook, MiniTrack, NotchGeometry } from '../../../shared/mini'
+import type {
+  MiniCommand,
+  MiniConfig,
+  MiniLook,
+  MiniTrack,
+  NotchGeometry
+} from '../../../shared/mini'
 import type {
   Account,
   CacheInfo,
@@ -20,9 +26,23 @@ import type {
   WaveEvent
 } from '../../../shared/types'
 import type { PresenceInfo } from '../../../shared/discord'
-import type { DeviceRef, DeviceStatus, Handoff, NowPlaying, SyncCommand, SyncStatus } from '../../../shared/sync'
+import type {
+  DeviceRef,
+  DeviceStatus,
+  Handoff,
+  NowPlaying,
+  SyncCommand,
+  SyncStatus
+} from '../../../shared/sync'
 import type { AppInfo, UpdateState } from '../../../shared/update'
-import type { SpeakerProfile, VoiceConfig, VoiceEvent, VoiceModelKind, VoiceModels, VoiceModelState } from '../../../shared/voice'
+import type {
+  SpeakerProfile,
+  VoiceConfig,
+  VoiceEvent,
+  VoiceModelKind,
+  VoiceModels,
+  VoiceModelState
+} from '../../../shared/voice'
 import type { DspSettings } from '../../../shared/dsp'
 import type {
   WhisperLanguage,
@@ -198,8 +218,7 @@ export const rustWhisper = {
   status: (): Promise<WhisperStatus> => invoke('whisper_status'),
   downloadModel: (tier: WhisperTier): Promise<WhisperStatus> =>
     invoke('whisper_download_model', { tier }),
-  cancelDownload: (tier: WhisperTier): Promise<void> =>
-    invoke('whisper_cancel_download', { tier }),
+  cancelDownload: (tier: WhisperTier): Promise<void> => invoke('whisper_cancel_download', { tier }),
   removeModel: (tier: WhisperTier): Promise<WhisperStatus> =>
     invoke('whisper_remove_model', { tier }),
   transcribe: (opts: {

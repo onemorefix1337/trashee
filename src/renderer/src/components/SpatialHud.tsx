@@ -297,9 +297,11 @@ export default function SpatialHud({
     let sentinel: { release: () => Promise<void> } | null = null
     const request = (): void => {
       if (!active || document.hidden) return
-      const wl = (navigator as Navigator & {
-        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> }
-      }).wakeLock
+      const wl = (
+        navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> }
+        }
+      ).wakeLock
       void wl
         ?.request('screen')
         .then((s) => {
@@ -810,7 +812,9 @@ export default function SpatialHud({
                       ch('--ab', 112)
                     ]
                     void import('@tauri-apps/api/core')
-                      .then(({ invoke }) => invoke('transition_to_window', { accent, source: view }))
+                      .then(({ invoke }) =>
+                        invoke('transition_to_window', { accent, source: view })
+                      )
                       .catch(() => void rustHud.openMain())
                   }}
                   title="Открыть основное окно trashee"
@@ -968,9 +972,7 @@ export default function SpatialHud({
                     className="hud-glass hud-results-card"
                     style={{ transformPerspective: 1200, willChange: 'transform, opacity' }}
                     initial={
-                      overlay && closing
-                        ? false
-                        : { opacity: 0, y: 38, rotateX: -11, scale: 0.84 }
+                      overlay && closing ? false : { opacity: 0, y: 38, rotateX: -11, scale: 0.84 }
                     }
                     animate={
                       closing
@@ -1119,9 +1121,7 @@ export default function SpatialHud({
                     className="hud-glass hud-search-pill"
                     style={{ willChange: 'transform, opacity' }}
                     initial={
-                      overlay && closing
-                        ? false
-                        : { opacity: 0, y: 54, scaleX: 0.84, scaleY: 0.9 }
+                      overlay && closing ? false : { opacity: 0, y: 54, scaleX: 0.84, scaleY: 0.9 }
                     }
                     animate={
                       closing
@@ -1165,9 +1165,7 @@ export default function SpatialHud({
                     className="hud-glass hud-dock"
                     style={{ transformPerspective: 1100, willChange: 'transform, opacity' }}
                     initial={
-                      overlay && closing
-                        ? false
-                        : { opacity: 0, y: 72, rotateX: -12, scale: 0.86 }
+                      overlay && closing ? false : { opacity: 0, y: 72, rotateX: -12, scale: 0.86 }
                     }
                     animate={
                       closing
@@ -1725,7 +1723,9 @@ export default function SpatialHud({
                       {ambientTheme === 'vinyl' && (
                         <div className="ambient-vinyl-disc" aria-hidden="true" />
                       )}
-                      <div className={`hud-ambient-art-inner${ambientTheme === 'vinyl' ? ' spin-wrap' : ''}${playing ? ' playing' : ''}`}>
+                      <div
+                        className={`hud-ambient-art-inner${ambientTheme === 'vinyl' ? ' spin-wrap' : ''}${playing ? ' playing' : ''}`}
+                      >
                         {heroCover ? (
                           <AnimatePresence mode="wait" initial={false}>
                             <motion.img

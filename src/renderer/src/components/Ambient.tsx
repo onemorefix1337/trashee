@@ -66,9 +66,24 @@ export default function Ambient(): JSX.Element {
         const [r, g, b] = rgb
         ctx.clearRect(0, 0, w, h)
         const blobs = [
-          { x: 0.25 + Math.sin(t * 0.9) * 0.14, y: 0.22 + Math.cos(t * 0.7) * 0.1, rad: 0.58, a: playing ? 0.34 : 0.18 },
-          { x: 0.78 + Math.cos(t * 0.65) * 0.14, y: 0.76 + Math.sin(t * 0.8) * 0.12, rad: 0.64, a: playing ? 0.28 : 0.14 },
-          { x: 0.52 + Math.sin(t * 0.55 + 1.8) * 0.2, y: 0.48 + Math.cos(t * 0.6 + 1.2) * 0.18, rad: 0.52, a: playing ? 0.2 : 0.09 }
+          {
+            x: 0.25 + Math.sin(t * 0.9) * 0.14,
+            y: 0.22 + Math.cos(t * 0.7) * 0.1,
+            rad: 0.58,
+            a: playing ? 0.34 : 0.18
+          },
+          {
+            x: 0.78 + Math.cos(t * 0.65) * 0.14,
+            y: 0.76 + Math.sin(t * 0.8) * 0.12,
+            rad: 0.64,
+            a: playing ? 0.28 : 0.14
+          },
+          {
+            x: 0.52 + Math.sin(t * 0.55 + 1.8) * 0.2,
+            y: 0.48 + Math.cos(t * 0.6 + 1.2) * 0.18,
+            rad: 0.52,
+            a: playing ? 0.2 : 0.09
+          }
         ]
         blobs.forEach((blob, idx) => {
           const cx = blob.x * w

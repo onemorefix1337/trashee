@@ -103,7 +103,8 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
     if (!isTauri || !whisperAuto || !lyrics || lines || lyrics.instrumental || transcribing) return
     if (autoTriedRef.current === track.id) return
     const st = getWhisperStatus()
-    const ready = st?.cliAvailable && st.models.some((m) => m.id === whisperTier && m.status === 'ready')
+    const ready =
+      st?.cliAvailable && st.models.some((m) => m.id === whisperTier && m.status === 'ready')
     if (!ready) return
     autoTriedRef.current = track.id
     void transcribeWithWhisper(track, false)
@@ -296,9 +297,13 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
       onTouchMove={pauseFollowing}
     >
       {transcribing && hasText && (
-        <div className="lyrics-note" style={{ padding: '8px 0 12px', flexDirection: 'row', gap: 10 }}>
+        <div
+          className="lyrics-note"
+          style={{ padding: '8px 0 12px', flexDirection: 'row', gap: 10 }}
+        >
           <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-            Whisper распознаёт дальше…{whisperProgress?.percent ? ` ${whisperProgress.percent}%` : ''}
+            Whisper распознаёт дальше…
+            {whisperProgress?.percent ? ` ${whisperProgress.percent}%` : ''}
           </p>
           <button className="chip" type="button" onClick={cancelWhisperTranscription}>
             Стоп

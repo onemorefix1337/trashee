@@ -166,7 +166,10 @@ function playStartupSynth(uiSoundsVolume: number): void {
   playTone(ac, 587.33, t + 0.48, 2.7, vol * 0.2, 'sine')
 }
 
-function startPadAsset(volume: number, initialDucked: boolean): {
+function startPadAsset(
+  volume: number,
+  initialDucked: boolean
+): {
   kind: SoundscapeKind
   setState: (v: number, d: boolean) => void
   stop: () => void

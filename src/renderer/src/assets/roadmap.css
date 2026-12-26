@@ -90,7 +90,10 @@ html[data-glass='solid'] {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: border-color 0.2s, box-shadow 0.25s, background 0.22s;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.25s,
+    background 0.22s;
 }
 
 .rack-mod.on {
@@ -99,7 +102,9 @@ html[data-glass='solid'] {
 }
 
 .rack-mod.tube-glow {
-  box-shadow: 0 0 28px rgba(255, 146, 62, 0.14), inset 0 1px 0 rgba(255, 196, 128, 0.18);
+  box-shadow:
+    0 0 28px rgba(255, 146, 62, 0.14),
+    inset 0 1px 0 rgba(255, 196, 128, 0.18);
   border-color: rgba(255, 166, 86, 0.42);
 }
 
@@ -289,7 +294,9 @@ html[data-glass='solid'] {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  transition: background 0.22s, border-color 0.22s;
+  transition:
+    background 0.22s,
+    border-color 0.22s;
 }
 
 .stats-kpi-val {
@@ -315,7 +322,9 @@ html[data-glass='solid'] {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: transform 0.16s, border-color 0.16s;
+  transition:
+    transform 0.16s,
+    border-color 0.16s;
 }
 
 .stats-smart-btn:hover {
@@ -572,7 +581,9 @@ html[data-glass='solid'] {
   cursor: pointer;
   max-width: min(440px, 88vw);
   backdrop-filter: blur(12px);
-  transition: background 0.16s, border-color 0.16s;
+  transition:
+    background 0.16s,
+    border-color 0.16s;
 }
 
 .resume-pill-btn:hover {

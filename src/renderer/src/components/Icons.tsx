@@ -198,7 +198,10 @@ export const MonitorScreenIcon = (p: IconProps): JSX.Element => (
     <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
   </Svg>
 )
-export const MagnetDockIcon = ({ detached, ...p }: IconProps & { detached?: boolean }): JSX.Element => (
+export const MagnetDockIcon = ({
+  detached,
+  ...p
+}: IconProps & { detached?: boolean }): JSX.Element => (
   <Svg {...p}>
     {detached ? (
       <>

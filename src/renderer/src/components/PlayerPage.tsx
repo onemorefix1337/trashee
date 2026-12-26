@@ -95,7 +95,9 @@ function Cover({ track, playing }: { track: Track; playing: boolean }): JSX.Elem
                   ? { opacity: 0, scale: 1.18, filter: 'blur(20px)' }
                   : { opacity: 0, scale: 1.14 }
               }
-              animate={richBlur ? { opacity: 1, scale: 1, filter: 'blur(0px)' } : { opacity: 1, scale: 1 }}
+              animate={
+                richBlur ? { opacity: 1, scale: 1, filter: 'blur(0px)' } : { opacity: 1, scale: 1 }
+              }
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ duration: 0.65, ease: [0.2, 0.8, 0.2, 1] }}
             />
@@ -227,7 +229,9 @@ export default function PlayerPage(): JSX.Element {
             <motion.div
               key={track.id}
               className="heading"
-              initial={richBlur ? { opacity: 0, y: 16, filter: 'blur(8px)' } : { opacity: 0, y: 16 }}
+              initial={
+                richBlur ? { opacity: 0, y: 16, filter: 'blur(8px)' } : { opacity: 0, y: 16 }
+              }
               animate={richBlur ? { opacity: 1, y: 0, filter: 'blur(0px)' } : { opacity: 1, y: 0 }}
               exit={richBlur ? { opacity: 0, y: -12, filter: 'blur(6px)' } : { opacity: 0, y: -12 }}
               transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}

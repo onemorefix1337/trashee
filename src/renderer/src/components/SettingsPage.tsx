@@ -8,7 +8,12 @@ import {
   type MotionLevel,
   type SidebarNavId
 } from '../../../shared/settings'
-import { WHISPER_LANGUAGES, WHISPER_TIERS, type WhisperLanguage, type WhisperTier } from '../../../shared/whisper'
+import {
+  WHISPER_LANGUAGES,
+  WHISPER_TIERS,
+  type WhisperLanguage,
+  type WhisperTier
+} from '../../../shared/whisper'
 import { ENROLL_PHRASES, VOICE_COMMANDS, type SpeakerStrictness } from '../../../shared/voice'
 import type { Account, Quality } from '../../../shared/types'
 import { formatBytes as sizeText, removeOffline, useCacheInfo } from '../store/offline'
@@ -21,7 +26,14 @@ import {
   useMiniVisible
 } from '../store/mini'
 import { DEFAULT_MINI_LOOK, MINI_LIMITS } from '../../../shared/mini'
-import { isTauri, rustBackup, rustCache, rustHud, rustScrobble, rustSystem } from '../lib/tauri-bridge'
+import {
+  isTauri,
+  rustBackup,
+  rustCache,
+  rustHud,
+  rustScrobble,
+  rustSystem
+} from '../lib/tauri-bridge'
 import { trackWord } from '../lib/cover'
 import { getSettings, updateSettings, useSettings } from '../store/settings'
 import { showToast } from '../store/toast'
@@ -376,14 +388,10 @@ function WhisperSection(): JSX.Element {
           : isReady
             ? `${info.modelLabel} · скачано (${formatBytes(model.total)})`
             : model?.status === 'error'
-              ? model.error ?? 'Ошибка скачивания'
+              ? (model.error ?? 'Ошибка скачивания')
               : `${info.modelLabel} · ${info.sizeText}`
         return (
-          <Row
-            key={info.id}
-            title={`Модель: ${info.label}`}
-            hint={hint}
-          >
+          <Row key={info.id} title={`Модель: ${info.label}`} hint={hint}>
             <div className="setting-buttons">
               {isDownloading ? (
                 <motion.button
@@ -820,7 +828,11 @@ export default function SettingsPage({
             onChange={(value) => updateSettings({ speed: value })}
           />
         </Row>
-        <Row title="Аудио-рэк и эквалайзер" hint="Модульный DSP (в духе ViPER) без root. Двойной клик по полосе сбрасывает её." stacked>
+        <Row
+          title="Аудио-рэк и эквалайзер"
+          hint="Модульный DSP (в духе ViPER) без root. Двойной клик по полосе сбрасывает её."
+          stacked
+        >
           <AudioRackPanel />
         </Row>
       </Section>
@@ -848,7 +860,10 @@ export default function SettingsPage({
             onChange={(checked) => updateSettings({ dynamicColors: checked })}
           />
         </Row>
-        <Row title="Позиция панели" hint="Также можно перетащить за полоску-ручку к любому краю окна.">
+        <Row
+          title="Позиция панели"
+          hint="Также можно перетащить за полоску-ручку к любому краю окна."
+        >
           <Segmented
             label="Позиция панели"
             options={[
@@ -1030,7 +1045,10 @@ export default function SettingsPage({
           />
         </Row>
         {miniLook.shape !== 'notch' && (
-          <Row title="Положение" hint="Выбор места возвращает карточку на него после перетаскивания.">
+          <Row
+            title="Положение"
+            hint="Выбор места возвращает карточку на него после перетаскивания."
+          >
             <PositionPicker value={miniAnchor} onChange={setMiniAnchor} />
           </Row>
         )}
@@ -1210,7 +1228,9 @@ function SidebarItemsRow(): JSX.Element {
           <button
             type="button"
             className="chip"
-            onClick={() => updateSettings({ sidebarOrder: [...SIDEBAR_NAV_IDS], sidebarHidden: [] })}
+            onClick={() =>
+              updateSettings({ sidebarOrder: [...SIDEBAR_NAV_IDS], sidebarHidden: [] })
+            }
           >
             Сбросить порядок
           </button>
@@ -1429,7 +1449,10 @@ function AdvancedRoadmapSection(): JSX.Element {
               }}
             />
           </Row>
-          <Row title="Скробблинг (ListenBrainz)" hint="Очередь повторов сохраняется локально при потере сети.">
+          <Row
+            title="Скробблинг (ListenBrainz)"
+            hint="Очередь повторов сохраняется локально при потере сети."
+          >
             <Switch
               label="Скробблинг"
               checked={scrobbleOn}

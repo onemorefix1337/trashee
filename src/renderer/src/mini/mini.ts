@@ -44,7 +44,10 @@ function resizeMiniVis(): void {
   if (!miniVisCanvas || !miniGlVis) return
   const ratio = Math.min(window.devicePixelRatio || 1, 2)
   const rect = miniVisCanvas.getBoundingClientRect()
-  miniGlVis.resize(Math.max(1, Math.round(rect.width * ratio)), Math.max(1, Math.round(rect.height * ratio)))
+  miniGlVis.resize(
+    Math.max(1, Math.round(rect.width * ratio)),
+    Math.max(1, Math.round(rect.height * ratio))
+  )
 }
 
 function drawMiniVis(): void {
@@ -52,8 +55,13 @@ function drawMiniVis(): void {
   if (!miniGlVis || document.hidden) return
   let peak = 0
   for (let i = 0; i < VIS_BARS; i++) {
-    const srcIdx = miniSpectrum ? Math.min(miniSpectrum.length - 1, Math.floor((i / VIS_BARS) * miniSpectrum.length)) : 0
-    const target = miniIsPlaying && miniSpectrum && miniSpectrum.length > 0 ? (miniSpectrum[srcIdx] ?? 0) / 255 : 0
+    const srcIdx = miniSpectrum
+      ? Math.min(miniSpectrum.length - 1, Math.floor((i / VIS_BARS) * miniSpectrum.length))
+      : 0
+    const target =
+      miniIsPlaying && miniSpectrum && miniSpectrum.length > 0
+        ? (miniSpectrum[srcIdx] ?? 0) / 255
+        : 0
     miniLevels[i] = Math.max(target, miniLevels[i] * 0.88)
     peak = Math.max(peak, miniLevels[i])
   }

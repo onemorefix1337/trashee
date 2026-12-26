@@ -39,9 +39,7 @@ export default function FallbackStatusPill(): JSX.Element | null {
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
         >
           <span className="fallback-status-spinner" aria-hidden="true" />
-          <span>
-            {active.phase === 'searching' ? 'Ищем без цензуры…' : 'Грузим без цензуры…'}
-          </span>
+          <span>{active.phase === 'searching' ? 'Ищем без цензуры…' : 'Грузим без цензуры…'}</span>
         </motion.div>
       )}
     </AnimatePresence>

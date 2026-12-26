@@ -73,8 +73,7 @@ export default function QuoteCardDialog({
       const cardW = w - pad * 2
       const cardH = h - pad * 2
 
-      c.fillStyle =
-        template === 'glass' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.035)'
+      c.fillStyle = template === 'glass' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.035)'
       c.strokeStyle = `rgba(${Math.min(255, ar + 60)}, ${Math.min(255, ag + 60)}, ${Math.min(255, ab + 60)}, 0.22)`
       c.lineWidth = 1.5
       c.beginPath()

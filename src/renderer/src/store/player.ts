@@ -650,8 +650,7 @@ export function playTracks(tracks: Track[], startIndex = 0): void {
 async function fetchWaveBatch(seed?: string): Promise<WaveBatch> {
   const s = getSettings()
   const hasTuning =
-    isTauri &&
-    (s.waveMood !== 'all' || s.waveDiversity !== 'default' || s.waveLanguage !== 'any')
+    isTauri && (s.waveMood !== 'all' || s.waveDiversity !== 'default' || s.waveLanguage !== 'any')
   if (hasTuning) {
     try {
       return await rustWaveTuned.start({
@@ -843,7 +842,10 @@ export function saveResumeNow(): void {
     .catch(() => {})
 }
 
-export async function restoreResume(overridePosition?: number, fadeInMs?: number): Promise<boolean> {
+export async function restoreResume(
+  overridePosition?: number,
+  fadeInMs?: number
+): Promise<boolean> {
   if (!isTauri) return false
   const resetFadeGain = async (): Promise<void> => {
     if (!fadeInMs || fadeInMs <= 0) return
@@ -921,10 +923,20 @@ export async function restoreResume(overridePosition?: number, fadeInMs?: number
   }
 }
 
-let statsLastTrack: { track: Track; startedAt: number; playedSec: number; scrobbled: boolean } | null = null
+let statsLastTrack: {
+  track: Track
+  startedAt: number
+  playedSec: number
+  scrobbled: boolean
+} | null = null
 let lastResumeSave = 0
 
-function trackStatsTick(cur: Track | undefined, playing: boolean, position: number, duration: number): void {
+function trackStatsTick(
+  cur: Track | undefined,
+  playing: boolean,
+  position: number,
+  duration: number
+): void {
   if (!isTauri) return
   if (statsLastTrack && statsLastTrack.track.id !== cur?.id) {
     const prev = statsLastTrack
@@ -944,11 +956,7 @@ function trackStatsTick(cur: Track | undefined, playing: boolean, position: numb
     if (!statsLastTrack.scrobbled && statsLastTrack.playedSec >= threshold) {
       statsLastTrack.scrobbled = true
       void rustScrobble
-        .submit(
-          cur.artists.map((a) => a.name).join(', '),
-          cur.title,
-          cur.albums[0]?.title
-        )
+        .submit(cur.artists.map((a) => a.name).join(', '), cur.title, cur.albums[0]?.title)
         .catch(() => {})
     }
   }

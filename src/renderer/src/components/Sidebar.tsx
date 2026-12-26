@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type PointerEvent as ReactPointerEvent
+} from 'react'
 import { AnimatePresence, LayoutGroup, motion, useAnimationControls } from 'motion/react'
 import { refKey } from '../../../shared/collections'
 import type { Account, Pin } from '../../../shared/types'
@@ -297,9 +303,7 @@ export default function Sidebar({
       // Wait for a small travel distance before switching away from the current edge.
       const moved = Math.hypot(dx, dy)
       const next =
-        moved < 32
-          ? { dock, detached }
-          : resolveSnapTarget(appRect, e.clientX, e.clientY, dock)
+        moved < 32 ? { dock, detached } : resolveSnapTarget(appRect, e.clientX, e.clientY, dock)
       snapTargetRef.current = next
       setSnapTarget(next)
     }
@@ -470,175 +474,175 @@ export default function Sidebar({
           transition={dragOffset ? { duration: 0 } : DOCK_SPRING}
           className={`sidebar dock-${dock}${detached ? ' is-detached' : ' is-attached'}${effectiveCollapsed ? ' collapsed' : ''}${isHorizontal ? ' horizontal' : ''}${isDragging ? ' dragging' : ''}`}
         >
-        <div
-          className="sidebar-grip"
-          title="Перетащи к любому краю (двойной клик — примагнитить / открепить)"
-          aria-label="Переместить панель навигации"
-          onPointerDown={handleGripPointerDown}
-          onPointerMove={handleGripPointerMove}
-          onPointerUp={(e) => finishDrag(e, true)}
-          onPointerCancel={(e) => finishDrag(e, false)}
-          onDoubleClick={() => updateSettings({ sidebarDetached: !detached })}
-        >
-          <span className="sidebar-grip-bar" />
-        </div>
+          <div
+            className="sidebar-grip"
+            title="Перетащи к любому краю (двойной клик — примагнитить / открепить)"
+            aria-label="Переместить панель навигации"
+            onPointerDown={handleGripPointerDown}
+            onPointerMove={handleGripPointerMove}
+            onPointerUp={(e) => finishDrag(e, true)}
+            onPointerCancel={(e) => finishDrag(e, false)}
+            onDoubleClick={() => updateSettings({ sidebarDetached: !detached })}
+          >
+            <span className="sidebar-grip-bar" />
+          </div>
 
-        <div className="brand">
-          <Logo size={26} />
-          <AnimatePresence initial={false}>
-            {!effectiveCollapsed && !isHorizontal && (
-              <motion.span
-                className="brand-name"
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -8 }}
-                transition={{ duration: 0.18 }}
-              >
-                trashee
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </div>
+          <div className="brand">
+            <Logo size={26} />
+            <AnimatePresence initial={false}>
+              {!effectiveCollapsed && !isHorizontal && (
+                <motion.span
+                  className="brand-name"
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -8 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  trashee
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </div>
 
-        <nav className="nav">
-          {visibleNavIds.map((id) => {
-            const cfg =
-              id === 'player'
-                ? {
-                    label: playing ? 'Сейчас играет' : 'Моя волна',
-                    active: isPageRoute(route, 'player'),
-                    onClick: () => navigate({ page: 'player' }),
-                    icon: <WaveIcon size={22} />
-                  }
-                : id === 'search'
+          <nav className="nav">
+            {visibleNavIds.map((id) => {
+              const cfg =
+                id === 'player'
                   ? {
-                      label: 'Поиск',
-                      active: isPageRoute(route, 'search'),
-                      onClick: openSearch,
-                      icon: <SearchIcon size={22} />
+                      label: playing ? 'Сейчас играет' : 'Моя волна',
+                      active: isPageRoute(route, 'player'),
+                      onClick: () => navigate({ page: 'player' }),
+                      icon: <WaveIcon size={22} />
                     }
-                  : id === 'library'
+                  : id === 'search'
                     ? {
-                        label: 'Коллекция',
-                        active: isPageRoute(route, 'library'),
-                        onClick: () => navigate({ page: 'library' }),
-                        icon: <LibraryIcon size={22} />
+                        label: 'Поиск',
+                        active: isPageRoute(route, 'search'),
+                        onClick: openSearch,
+                        icon: <SearchIcon size={22} />
                       }
-                    : {
-                        label: 'Мой звук',
-                        active: isPageRoute(route, 'stats'),
-                        onClick: () => navigate({ page: 'stats' }),
-                        icon: <SoundStatsIcon size={22} />
-                      }
-            return (
-              <NavItem
-                key={id}
-                pillId={pillId}
-                label={cfg.label}
-                active={cfg.active}
-                collapsed={effectiveCollapsed || isHorizontal}
-                onClick={cfg.onClick}
-                draggable
-                dragOver={navDragOver === id && navDragFrom !== null && navDragFrom !== id}
-                onDragStart={() => {
-                  setNavDragFrom(id)
-                  setNavDragOver(id)
-                }}
-                onDragOver={() => setNavDragOver(id)}
-                onDrop={() => {
-                  if (navDragFrom) reorderNav(navDragFrom, id)
-                  setNavDragFrom(null)
-                  setNavDragOver(null)
-                }}
-                onDragEnd={() => {
-                  setNavDragFrom(null)
-                  setNavDragOver(null)
-                }}
-              >
-                {cfg.icon}
-              </NavItem>
-            )
-          })}
-        </nav>
+                    : id === 'library'
+                      ? {
+                          label: 'Коллекция',
+                          active: isPageRoute(route, 'library'),
+                          onClick: () => navigate({ page: 'library' }),
+                          icon: <LibraryIcon size={22} />
+                        }
+                      : {
+                          label: 'Мой звук',
+                          active: isPageRoute(route, 'stats'),
+                          onClick: () => navigate({ page: 'stats' }),
+                          icon: <SoundStatsIcon size={22} />
+                        }
+              return (
+                <NavItem
+                  key={id}
+                  pillId={pillId}
+                  label={cfg.label}
+                  active={cfg.active}
+                  collapsed={effectiveCollapsed || isHorizontal}
+                  onClick={cfg.onClick}
+                  draggable
+                  dragOver={navDragOver === id && navDragFrom !== null && navDragFrom !== id}
+                  onDragStart={() => {
+                    setNavDragFrom(id)
+                    setNavDragOver(id)
+                  }}
+                  onDragOver={() => setNavDragOver(id)}
+                  onDrop={() => {
+                    if (navDragFrom) reorderNav(navDragFrom, id)
+                    setNavDragFrom(null)
+                    setNavDragOver(null)
+                  }}
+                  onDragEnd={() => {
+                    setNavDragFrom(null)
+                    setNavDragOver(null)
+                  }}
+                >
+                  {cfg.icon}
+                </NavItem>
+              )
+            })}
+          </nav>
 
-        <div className="pins">
-          <AnimatePresence initial={false}>
-            {pins.length > 0 && !effectiveCollapsed && !isHorizontal && (
-              <motion.div
-                key="label"
-                className="pins-label"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                Закреплённое
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <AnimatePresence initial>
-            {pins.map((pin, index) => (
-              <PinItem
-                key={pin.key}
-                pin={pin}
-                index={index}
-                active={openKey === pin.key}
-                collapsed={effectiveCollapsed || isHorizontal}
-              />
-            ))}
-          </AnimatePresence>
-        </div>
+          <div className="pins">
+            <AnimatePresence initial={false}>
+              {pins.length > 0 && !effectiveCollapsed && !isHorizontal && (
+                <motion.div
+                  key="label"
+                  className="pins-label"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                >
+                  Закреплённое
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial>
+              {pins.map((pin, index) => (
+                <PinItem
+                  key={pin.key}
+                  pin={pin}
+                  index={index}
+                  active={openKey === pin.key}
+                  collapsed={effectiveCollapsed || isHorizontal}
+                />
+              ))}
+            </AnimatePresence>
+          </div>
 
-        <div className="side-bottom">
-          <NavItem
-            pillId={pillId}
-            label={miniVisible ? 'Скрыть мини-плеер' : 'Мини-плеер'}
-            active={false}
-            on={miniVisible}
-            collapsed={effectiveCollapsed || isHorizontal}
-            onClick={toggleMini}
-          >
-            <MiniPlayerIcon size={22} />
-          </NavItem>
-          <NavItem
-            pillId={pillId}
-            label="Настройки"
-            active={isPageRoute(route, 'settings')}
-            collapsed={effectiveCollapsed || isHorizontal}
-            onClick={() => navigate({ page: 'settings' })}
-          >
-            <GearIcon size={22} />
-          </NavItem>
-          <AccountMenu
-            account={account}
-            collapsed={effectiveCollapsed || isHorizontal}
-            onLogout={onLogout}
-          />
-          <div className="side-utility-row">
-            <motion.button
-              className="collapse-btn dock-toggle-btn"
-              onClick={() => updateSettings({ sidebarDetached: !detached })}
-              aria-label={detached ? 'Примагнитить панель к окну' : 'Открепить панель'}
-              title={detached ? 'Примагнитить к окну' : 'Открепить (парящая панель)'}
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.88 }}
+          <div className="side-bottom">
+            <NavItem
+              pillId={pillId}
+              label={miniVisible ? 'Скрыть мини-плеер' : 'Мини-плеер'}
+              active={false}
+              on={miniVisible}
+              collapsed={effectiveCollapsed || isHorizontal}
+              onClick={toggleMini}
             >
-              <MagnetDockIcon size={17} detached={detached} />
-            </motion.button>
-            {!isHorizontal && (
+              <MiniPlayerIcon size={22} />
+            </NavItem>
+            <NavItem
+              pillId={pillId}
+              label="Настройки"
+              active={isPageRoute(route, 'settings')}
+              collapsed={effectiveCollapsed || isHorizontal}
+              onClick={() => navigate({ page: 'settings' })}
+            >
+              <GearIcon size={22} />
+            </NavItem>
+            <AccountMenu
+              account={account}
+              collapsed={effectiveCollapsed || isHorizontal}
+              onLogout={onLogout}
+            />
+            <div className="side-utility-row">
               <motion.button
-                className="collapse-btn"
-                onClick={() => updateSettings({ sidebarCollapsed: !collapsed })}
-                aria-label={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
-                title={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
+                className="collapse-btn dock-toggle-btn"
+                onClick={() => updateSettings({ sidebarDetached: !detached })}
+                aria-label={detached ? 'Примагнитить панель к окну' : 'Открепить панель'}
+                title={detached ? 'Примагнитить к окну' : 'Открепить (парящая панель)'}
                 whileHover={{ scale: 1.1 }}
                 whileTap={{ scale: 0.88 }}
               >
-                <ChevronIcon size={18} flip={dock === 'right' ? !collapsed : collapsed} />
+                <MagnetDockIcon size={17} detached={detached} />
               </motion.button>
-            )}
+              {!isHorizontal && (
+                <motion.button
+                  className="collapse-btn"
+                  onClick={() => updateSettings({ sidebarCollapsed: !collapsed })}
+                  aria-label={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
+                  title={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
+                  whileHover={{ scale: 1.1 }}
+                  whileTap={{ scale: 0.88 }}
+                >
+                  <ChevronIcon size={18} flip={dock === 'right' ? !collapsed : collapsed} />
+                </motion.button>
+              )}
+            </div>
           </div>
-        </div>
-      </motion.aside>
+        </motion.aside>
       </LayoutGroup>
     </>
   )

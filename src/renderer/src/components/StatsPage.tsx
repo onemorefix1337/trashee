@@ -32,9 +32,7 @@ export default function StatsPage(): JSX.Element {
 
   const playNightMix = (): void => {
     if (!data) return
-    const night = data.recent
-      .filter((e) => e.hour >= 22 || e.hour <= 5)
-      .map((e) => e.track)
+    const night = data.recent.filter((e) => e.hour >= 22 || e.hour <= 5).map((e) => e.track)
     const unique = night.filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
     if (unique.length === 0) {
       showToast('Пока нет ночных прослушиваний')

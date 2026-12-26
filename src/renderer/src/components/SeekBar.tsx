@@ -25,10 +25,7 @@ export default function SeekBar({
       <div className="seek-track">
         <div className="seek-fill" style={{ transform: `scaleX(${ratio})` }} />
       </div>
-      <div
-        className="seek-thumb-track"
-        style={{ transform: `translate3d(${ratio * 100}%, 0, 0)` }}
-      >
+      <div className="seek-thumb-track" style={{ transform: `translate3d(${ratio * 100}%, 0, 0)` }}>
         <div className="seek-thumb" />
       </div>
       <input

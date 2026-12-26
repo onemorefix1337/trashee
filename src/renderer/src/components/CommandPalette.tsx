@@ -91,15 +91,40 @@ export default function CommandPalette({
           showToast('Очередь очищена')
         }
       },
-      { id: 'go-player', group: 'Навигация', label: 'Открыть плеер', run: () => navigate({ page: 'player' }) },
+      {
+        id: 'go-player',
+        group: 'Навигация',
+        label: 'Открыть плеер',
+        run: () => navigate({ page: 'player' })
+      },
       { id: 'go-search', group: 'Навигация', label: 'Поиск музыки', run: () => openSearch() },
-      { id: 'go-library', group: 'Навигация', label: 'Коллекция и любимое', run: () => navigate({ page: 'library' }) },
-      { id: 'go-stats', group: 'Навигация', label: 'Мой звук (статистика)', run: () => navigate({ page: 'stats' }) },
-      { id: 'go-settings', group: 'Навигация', label: 'Настройки и аудио-рэк', run: () => navigate({ page: 'settings' }) }
+      {
+        id: 'go-library',
+        group: 'Навигация',
+        label: 'Коллекция и любимое',
+        run: () => navigate({ page: 'library' })
+      },
+      {
+        id: 'go-stats',
+        group: 'Навигация',
+        label: 'Мой звук (статистика)',
+        run: () => navigate({ page: 'stats' })
+      },
+      {
+        id: 'go-settings',
+        group: 'Навигация',
+        label: 'Настройки и аудио-рэк',
+        run: () => navigate({ page: 'settings' })
+      }
     ]
     if (isTauri) {
       base.push(
-        { id: 'open-hud', group: 'Окна', label: 'Открыть Spatial HUD', run: () => void rustHud.openFromMain() },
+        {
+          id: 'open-hud',
+          group: 'Окна',
+          label: 'Открыть Spatial HUD',
+          run: () => void rustHud.openFromMain()
+        },
         {
           id: 'open-ambient',
           group: 'Окна',

@@ -13,13 +13,7 @@ interface OverlayRect {
 
 interface UpdateOverlayPayload {
   mode:
-    | 'real'
-    | 'relaunch'
-    | 'to-fullscreen'
-    | 'to-window'
-    | 'to-hud'
-    | 'from-hud'
-    | 'dissolve-space'
+    'real' | 'relaunch' | 'to-fullscreen' | 'to-window' | 'to-hud' | 'from-hud' | 'dissolve-space'
   version: string
   fromRect: OverlayRect
   safeTop: number
@@ -107,13 +101,7 @@ function makePalette(accentTuple?: [number, number, number]): Rgb[] {
   const pearl: Rgb = { r: 244, g: 244, b: 248 }
   const warm: Rgb = { r: 255, g: 154, b: 98 }
   const silver: Rgb = { r: 196, g: 198, b: 214 }
-  return [
-    accent,
-    mixRgb(accent, pearl, 0.52),
-    mixRgb(accent, warm, 0.32),
-    silver,
-    pearl
-  ]
+  return [accent, mixRgb(accent, pearl, 0.52), mixRgb(accent, warm, 0.32), silver, pearl]
 }
 
 function drawDroplet(
@@ -164,7 +152,11 @@ function buildToPill(from: OverlayRect, pill: OverlayRect, palette: Rgb[]): OrbP
       sx =
         edge < 2 ? from.x + Math.random() * from.width : edge === 2 ? from.x : from.x + from.width
       sy =
-        edge >= 2 ? from.y + Math.random() * from.height : edge === 0 ? from.y : from.y + from.height
+        edge >= 2
+          ? from.y + Math.random() * from.height
+          : edge === 0
+            ? from.y
+            : from.y + from.height
     } else {
       sx = from.x + Math.random() * from.width
       sy = from.y + Math.random() * from.height
@@ -589,7 +581,8 @@ export default function UpdateOverlay(): JSX.Element {
       else if (p === 'evaporate') particles = buildEvaporate(pillRect, palette)
       else if (p === 'reappear') particles = buildReappear(pillRect, palette)
       else if (p === 'bloom') particles = buildBloom(pillRect, fromRect, palette)
-      else if (p === 'to-fullscreen') particles = buildRectMorph(fromRect, screenRect, palette, true)
+      else if (p === 'to-fullscreen')
+        particles = buildRectMorph(fromRect, screenRect, palette, true)
       else if (p === 'to-window') particles = buildRectMorph(screenRect, fromRect, palette, false)
       else if (p === 'to-hud') particles = buildRectMorph(fromRect, hudRect, palette, true)
       else if (p === 'from-hud') particles = buildRectMorph(hudRect, fromRect, palette, false)
@@ -606,7 +599,10 @@ export default function UpdateOverlay(): JSX.Element {
     }
 
     setPillStyle(0, 0.78, -6, 10)
-    setProgress(0, payload.mode === 'relaunch' ? `Готово · ${payload.version}` : `Обновление ${payload.version}`)
+    setProgress(
+      0,
+      payload.mode === 'relaunch' ? `Готово · ${payload.version}` : `Обновление ${payload.version}`
+    )
     initParticles(curPhase)
 
     const tick = (now: number): void => {
@@ -627,7 +623,12 @@ export default function UpdateOverlay(): JSX.Element {
 
         // Pill condenses smoothly right out of the arriving particle stream
         const pillIn = smoothstep(0.48, 0.96, p)
-        setPillStyle(pillIn, lerp(0.76, 1, easeOutQuint(pillIn)), lerp(-8, 0, pillIn), (1 - pillIn) * 10)
+        setPillStyle(
+          pillIn,
+          lerp(0.76, 1, easeOutQuint(pillIn)),
+          lerp(-8, 0, pillIn),
+          (1 - pillIn) * 10
+        )
 
         for (const pt of particles) {
           const lt = clamp((p - pt.delay) / pt.dur, 0, 1)
@@ -681,7 +682,8 @@ export default function UpdateOverlay(): JSX.Element {
           const lt = clamp((p - pt.delay) / pt.dur, 0, 1)
           if (lt <= 0) continue
           const e = easeOutQuint(lt)
-          const x = bezier3(pt.sx, pt.c1x, pt.c2x, pt.tx, e) + Math.sin(pt.phase + e * 4) * pt.wobble
+          const x =
+            bezier3(pt.sx, pt.c1x, pt.c2x, pt.tx, e) + Math.sin(pt.phase + e * 4) * pt.wobble
           const y = bezier3(pt.sy, pt.c1y, pt.c2y, pt.ty, e)
           const fadeIn = smoothstep(0, 0.12, lt)
           const fadeOut = Math.pow(1 - lt, 1.55)
@@ -701,7 +703,12 @@ export default function UpdateOverlay(): JSX.Element {
       } else if (curPhase === 'reappear') {
         const p = clamp(elapsed / REAPPEAR_MS, 0, 1)
         const pillIn = smoothstep(0.32, 0.94, p)
-        setPillStyle(pillIn, lerp(0.82, 1, easeOutQuint(pillIn)), lerp(-8, 0, pillIn), (1 - pillIn) * 10)
+        setPillStyle(
+          pillIn,
+          lerp(0.82, 1, easeOutQuint(pillIn)),
+          lerp(-8, 0, pillIn),
+          (1 - pillIn) * 10
+        )
 
         for (const pt of particles) {
           const lt = clamp((p - pt.delay) / pt.dur, 0, 1)

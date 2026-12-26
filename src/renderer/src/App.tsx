@@ -1,4 +1,13 @@
-import { Component, Suspense, lazy, useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import {
+  Component,
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode
+} from 'react'
 import { isRichBlurAllowed, useRichBlur } from './lib/motion'
 import { AnimatePresence, MotionConfig, motion, useAnimationControls } from 'motion/react'
 import type { Account, Restore } from '../../shared/types'
@@ -739,7 +748,9 @@ export default function App(): JSX.Element {
       <motion.div
         key="login"
         className="fill"
-        exit={richBlur ? { opacity: 0, scale: 1.04, filter: 'blur(10px)' } : { opacity: 0, scale: 1.04 }}
+        exit={
+          richBlur ? { opacity: 0, scale: 1.04, filter: 'blur(10px)' } : { opacity: 0, scale: 1.04 }
+        }
         transition={{ duration: 0.35 }}
       >
         <Suspense fallback={<div className="fill" />}>
@@ -782,105 +793,111 @@ export default function App(): JSX.Element {
         <div className="main-panel">
           <Ambient />
           <div className="titlebar" data-tauri-drag-region>
-          <BackButton />
-          {isTauri && (
-            <div className="titlebar-right">
-              <FallbackStatusPill />
-              <button
-                type="button"
-                className="hud-launch-pill"
-                onClick={() => {
-                  try {
-                    localStorage.setItem(HUD_REQUESTED_VIEW_KEY, 'ambient')
-                  } catch {
-                    /* ignore storage errors */
-                  }
-                  const st = getComputedStyle(document.documentElement)
-                  const ch = (k: string, d: number): number =>
-                    Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
-                  const accent: [number, number, number] = [
-                    ch('--ar', 255),
-                    ch('--ag', 132),
-                    ch('--ab', 112)
-                  ]
-                  hideSidebarVibrancy()
-                  void import('@tauri-apps/api/core')
-                    .then(({ invoke }) =>
-                      invoke('transition_to_fullscreen', { accent, target: 'ambient' })
-                    )
-                    .catch(() => void rustHud.openFromMain())
-                }}
-                title="Огромный плеер на весь экран"
-              >
-                <MonitorScreenIcon size={13} />
-                <span>Экран</span>
-              </button>
-              <button
-                type="button"
-                className="hud-launch-pill"
-                onClick={() => {
-                  const st = getComputedStyle(document.documentElement)
-                  const ch = (k: string, d: number): number =>
-                    Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
-                  const accent: [number, number, number] = [
-                    ch('--ar', 255),
-                    ch('--ag', 132),
-                    ch('--ab', 112)
-                  ]
-                  hideSidebarVibrancy()
-                  void import('@tauri-apps/api/core')
-                    .then(({ invoke }) => invoke('transition_to_fullscreen', { accent }))
-                    .catch(() => void rustHud.openFromMain())
-                }}
-                title="Перейти в Spatial HUD (Alt+Space)"
-              >
-                <span className="hud-launch-dot" aria-hidden="true" />
-                <span>HUD</span>
-              </button>
-              <WindowControls
-                maximized={maximized}
-                disabled={windowAction !== 'idle'}
-                onMinimize={() => startWindowAction('minimizing')}
-                onToggleMaximize={handleToggleMaximize}
-                onClose={() => startWindowAction('closing')}
-              />
-            </div>
-          )}
-        </div>
+            <BackButton />
+            {isTauri && (
+              <div className="titlebar-right">
+                <FallbackStatusPill />
+                <button
+                  type="button"
+                  className="hud-launch-pill"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(HUD_REQUESTED_VIEW_KEY, 'ambient')
+                    } catch {
+                      /* ignore storage errors */
+                    }
+                    const st = getComputedStyle(document.documentElement)
+                    const ch = (k: string, d: number): number =>
+                      Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
+                    const accent: [number, number, number] = [
+                      ch('--ar', 255),
+                      ch('--ag', 132),
+                      ch('--ab', 112)
+                    ]
+                    hideSidebarVibrancy()
+                    void import('@tauri-apps/api/core')
+                      .then(({ invoke }) =>
+                        invoke('transition_to_fullscreen', { accent, target: 'ambient' })
+                      )
+                      .catch(() => void rustHud.openFromMain())
+                  }}
+                  title="Огромный плеер на весь экран"
+                >
+                  <MonitorScreenIcon size={13} />
+                  <span>Экран</span>
+                </button>
+                <button
+                  type="button"
+                  className="hud-launch-pill"
+                  onClick={() => {
+                    const st = getComputedStyle(document.documentElement)
+                    const ch = (k: string, d: number): number =>
+                      Math.max(0, Math.min(255, Math.round(Number(st.getPropertyValue(k)) || d)))
+                    const accent: [number, number, number] = [
+                      ch('--ar', 255),
+                      ch('--ag', 132),
+                      ch('--ab', 112)
+                    ]
+                    hideSidebarVibrancy()
+                    void import('@tauri-apps/api/core')
+                      .then(({ invoke }) => invoke('transition_to_fullscreen', { accent }))
+                      .catch(() => void rustHud.openFromMain())
+                  }}
+                  title="Перейти в Spatial HUD (Alt+Space)"
+                >
+                  <span className="hud-launch-dot" aria-hidden="true" />
+                  <span>HUD</span>
+                </button>
+                <WindowControls
+                  maximized={maximized}
+                  disabled={windowAction !== 'idle'}
+                  onMinimize={() => startWindowAction('minimizing')}
+                  onToggleMaximize={handleToggleMaximize}
+                  onClose={() => startWindowAction('closing')}
+                />
+              </div>
+            )}
+          </div>
 
-        <AnimatePresence>
-          {route.page === 'player' && track && visualizer && (
-            <motion.div
-              key="visualizer"
-              className="visualizer-slot"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.6 }}
-            >
-              <Visualizer />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <main className="content">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={routeKey(route)}
-              className="page-frame"
-              initial={richBlur ? { opacity: 0, y: 20, filter: 'blur(8px)' } : { opacity: 0, y: 20 }}
-              animate={richBlur ? { opacity: 1, y: 0, filter: 'blur(0px)' } : { opacity: 1, y: 0 }}
-              exit={richBlur ? { opacity: 0, y: -14, filter: 'blur(6px)' } : { opacity: 0, y: -14 }}
-              transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
-            >
-              <PageErrorBoundary routeKeyStr={routeKey(route)}>
-                <Suspense fallback={<div className="fill" />}>
-                  <Page route={route} account={account} onLogout={() => void logout()} />
-                </Suspense>
-              </PageErrorBoundary>
-            </motion.div>
+          <AnimatePresence>
+            {route.page === 'player' && track && visualizer && (
+              <motion.div
+                key="visualizer"
+                className="visualizer-slot"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.6 }}
+              >
+                <Visualizer />
+              </motion.div>
+            )}
           </AnimatePresence>
-        </main>
+
+          <main className="content">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={routeKey(route)}
+                className="page-frame"
+                initial={
+                  richBlur ? { opacity: 0, y: 20, filter: 'blur(8px)' } : { opacity: 0, y: 20 }
+                }
+                animate={
+                  richBlur ? { opacity: 1, y: 0, filter: 'blur(0px)' } : { opacity: 1, y: 0 }
+                }
+                exit={
+                  richBlur ? { opacity: 0, y: -14, filter: 'blur(6px)' } : { opacity: 0, y: -14 }
+                }
+                transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
+              >
+                <PageErrorBoundary routeKeyStr={routeKey(route)}>
+                  <Suspense fallback={<div className="fill" />}>
+                    <Page route={route} account={account} onLogout={() => void logout()} />
+                  </Suspense>
+                </PageErrorBoundary>
+              </motion.div>
+            </AnimatePresence>
+          </main>
 
           <ToastHost />
 
