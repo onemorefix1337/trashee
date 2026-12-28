@@ -39,6 +39,7 @@ import { getSettings, updateSettings, useSettings } from '../store/settings'
 import { showToast } from '../store/toast'
 import { formatBytes, useAppInfo, useUpdate } from '../store/update'
 import AudioRackPanel from './AudioRackPanel'
+import CustomizationSection from './CustomizationSection'
 import PositionPicker from './PositionPicker'
 import RangeField from './RangeField'
 import { PairingCode } from './SyncSettings'
@@ -886,6 +887,8 @@ export default function SettingsPage({
         <SidebarItemsRow />
         <ExtraVisualAndAudioRows />
       </Section>
+
+      <CustomizationSection />
 
       <Section title="Окно" index={2}>
         <Row

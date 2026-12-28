@@ -3,7 +3,9 @@ import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react
 import type { Track } from '../../../shared/types'
 import { artistNames, coverUrl, formatTime } from '../lib/cover'
 import { useRichBlur } from '../lib/motion'
-import { isTauri, rustStats, type ResumeState } from '../lib/tauri-bridge'
+import { isTauri, rustAudio, rustHud, rustStats, type ResumeState } from '../lib/tauri-bridge'
+import { useSettings } from '../store/settings'
+import { HUD_REQUESTED_VIEW_KEY, setUiMode } from '../store/uiMode'
 import { openCollection, openSimilar } from '../store/nav'
 import { openPlaylistPicker } from '../store/picker'
 import {
@@ -59,14 +61,46 @@ const PANEL_OPTIONS: { value: Panel; label: string }[] = [
   { value: 'lyrics', label: 'Текст' }
 ]
 
-/** Cover with 3D tilt following the pointer, a spring "breathing" with play/pause and a blur-in on track change. */
-function Cover({ track, playing }: { track: Track; playing: boolean }): JSX.Element {
+/** Cover with configurable animation (static / vinyl spin / bass pulse / 3D tilt). */
+function Cover({
+  track,
+  playing,
+  onOpenLyrics
+}: {
+  track: Track
+  playing: boolean
+  onOpenLyrics: () => void
+}): JSX.Element {
   const richBlur = useRichBlur()
+  const coverAnim = useSettings((s) => s.coverAnim)
+  const doubleClickCoverAction = useSettings((s) => s.doubleClickCoverAction)
   const tiltX = useSpring(useMotionValue(0), TILT_SPRING)
   const tiltY = useSpring(useMotionValue(0), TILT_SPRING)
+  const [bassScale, setBassScale] = useState(1)
   const src = coverUrl(track, '600x600')
 
+  useEffect(() => {
+    if (!isTauri || coverAnim !== 'bass' || !playing) return
+    let last = 0
+    const off = rustAudio.onSpectrum((bars) => {
+      const now = performance.now()
+      if (now - last < 48) return
+      last = now
+      let sum = 0
+      const count = Math.min(8, bars.length)
+      for (let i = 0; i < count; i++) sum += bars[i] ?? 0
+      const energy = count > 0 ? sum / count / 255 : 0
+      setBassScale(1 + energy * 0.08)
+    })
+    void rustAudio.setVisualizerActive(true)
+    return () => {
+      off()
+    }
+  }, [coverAnim, playing])
+  const effectiveBassScale = isTauri && coverAnim === 'bass' && playing ? bassScale : 1
+
   const onMove = (event: MouseEvent<HTMLDivElement>): void => {
+    if (coverAnim !== 'tilt') return
     const box = event.currentTarget.getBoundingClientRect()
     tiltY.set(((event.clientX - box.left) / box.width - 0.5) * TILT_DEGREES)
     tiltX.set(-((event.clientY - box.top) / box.height - 0.5) * TILT_DEGREES)
@@ -76,12 +110,37 @@ function Cover({ track, playing }: { track: Track; playing: boolean }): JSX.Elem
     tiltY.set(0)
   }
 
+  const handleDoubleClick = (): void => {
+    if (doubleClickCoverAction === 'toggle') toggle()
+    else if (doubleClickCoverAction === 'lyrics') onOpenLyrics()
+    else if (doubleClickCoverAction === 'ambient') {
+      try {
+        localStorage.setItem(HUD_REQUESTED_VIEW_KEY, 'stage')
+      } catch {
+        /* ignore */
+      }
+      if (isTauri) void rustHud.openFromMain()
+      else setUiMode('hud')
+    } else if (doubleClickCoverAction === 'quote') onOpenLyrics()
+  }
+
   return (
-    <div className="cover-stage" onMouseMove={onMove} onMouseLeave={onLeave}>
+    <div
+      className="cover-stage"
+      onMouseMove={onMove}
+      onMouseLeave={onLeave}
+      onDoubleClick={handleDoubleClick}
+    >
       <motion.div
-        className={`cover${playing ? ' live' : ''}`}
-        style={{ rotateX: tiltX, rotateY: tiltY }}
-        animate={{ scale: playing ? 1 : 0.9 }}
+        className={`cover${playing ? ' live' : ''} anim-${coverAnim}`}
+        style={
+          coverAnim === 'tilt'
+            ? { rotateX: tiltX, rotateY: tiltY }
+            : coverAnim === 'bass'
+              ? { scale: effectiveBassScale }
+              : undefined
+        }
+        animate={coverAnim === 'bass' ? undefined : { scale: playing ? 1 : 0.9 }}
         transition={{ type: 'spring', stiffness: 170, damping: 17 }}
       >
         <AnimatePresence initial={false}>
@@ -134,6 +193,8 @@ export default function PlayerPage(): JSX.Element {
   const wave = usePlayer((s) => s.wave !== null)
   const isBypassed = usePlayer((s) => s.isBypassed)
   const error = usePlayer((s) => s.error)
+  const hiddenActions = useSettings((s) => s.playerHiddenActions)
+  const showAction = (id: (typeof hiddenActions)[number]): boolean => !hiddenActions.includes(id)
   const [savedResume, setSavedResume] = useState<ResumeState | null>(null)
 
   useEffect(() => {
@@ -222,7 +283,14 @@ export default function PlayerPage(): JSX.Element {
   return (
     <div className="player-page">
       <section className="now">
-        <Cover track={track} playing={playing} />
+        <Cover
+          track={track}
+          playing={playing}
+          onOpenLyrics={() => {
+            setPanel('lyrics')
+            queueSection.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+          }}
+        />
 
         <div className="controls-col">
           <AnimatePresence mode="wait" initial={false}>
@@ -362,42 +430,48 @@ export default function PlayerPage(): JSX.Element {
           </div>
 
           <div className="extras">
-            <LikeButton track={track} />
-            <motion.button
-              className="icon-btn"
-              onClick={() => openPlaylistPicker(track)}
-              aria-label="Добавить в плейлист"
-              title="Добавить в плейлист"
-              {...iconButton}
-            >
-              <PlaylistIcon size={20} />
-            </motion.button>
-            <motion.button
-              className="icon-btn"
-              onClick={() => void dislikeCurrent()}
-              aria-label="Не нравится"
-              title="Не нравится: пропустить и больше не показывать (D)"
-              {...iconButton}
-            >
-              <ThumbDownIcon size={20} />
-            </motion.button>
-            <motion.button
-              className="chip"
-              onClick={() =>
-                openSimilar({
-                  id: track.id,
-                  title: track.title,
-                  artist: artistNames(track),
-                  coverUri: track.coverUri
-                })
-              }
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.93 }}
-            >
-              <SimilarIcon size={16} /> Похожие
-            </motion.button>
-            <SleepButton />
-            <DevicesButton />
+            {showAction('like') && <LikeButton track={track} />}
+            {showAction('playlist') && (
+              <motion.button
+                className="icon-btn"
+                onClick={() => openPlaylistPicker(track)}
+                aria-label="Добавить в плейлист"
+                title="Добавить в плейлист"
+                {...iconButton}
+              >
+                <PlaylistIcon size={20} />
+              </motion.button>
+            )}
+            {showAction('dislike') && (
+              <motion.button
+                className="icon-btn"
+                onClick={() => void dislikeCurrent()}
+                aria-label="Не нравится"
+                title="Не нравится: пропустить и больше не показывать (D)"
+                {...iconButton}
+              >
+                <ThumbDownIcon size={20} />
+              </motion.button>
+            )}
+            {showAction('similar') && (
+              <motion.button
+                className="chip"
+                onClick={() =>
+                  openSimilar({
+                    id: track.id,
+                    title: track.title,
+                    artist: artistNames(track),
+                    coverUri: track.coverUri
+                  })
+                }
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.93 }}
+              >
+                <SimilarIcon size={16} /> Похожие
+              </motion.button>
+            )}
+            {showAction('sleep') && <SleepButton />}
+            {showAction('devices') && <DevicesButton />}
             <label className="volume">
               <VolumeIcon size={18} />
               <SeekBar value={volume} max={1} label="Громкость" onChange={setVolume} />

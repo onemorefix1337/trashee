@@ -11,7 +11,15 @@ import {
 import { isRichBlurAllowed, useRichBlur } from './lib/motion'
 import { AnimatePresence, MotionConfig, motion, useAnimationControls } from 'motion/react'
 import type { Account, Restore } from '../../shared/types'
-import { artistNames, coverUrl, dominantColor, publicCoverUrl, type Rgb } from './lib/cover'
+import {
+  artistNames,
+  coverUrl,
+  dominantColor,
+  dominantPair,
+  hexToRgb,
+  publicCoverUrl,
+  type Rgb
+} from './lib/cover'
 import { loadPins, resetLibrary } from './store/library'
 import {
   back,
@@ -93,29 +101,49 @@ function resetShellStyles(shell: HTMLElement | null): void {
   shell.style.webkitMaskImage = ''
 }
 
-/** Tints the interface with the dominant color of the current cover; CSS animates the change. */
+/** Tints the interface with the dominant color (or pair/fixed accent); CSS animates the change. */
 function useAccent(): void {
   const track = usePlayer(currentTrack)
   const dynamic = useSettings((s) => s.dynamicColors)
+  const accentMode = useSettings((s) => s.accentMode)
+  const fixedAccent = useSettings((s) => s.fixedAccent)
   useEffect(() => {
-    const url = dynamic ? coverUrl(track, '100x100') : null
-    let stale = false
-    const apply = (rgb: Rgb | null): void => {
+    const style = document.documentElement.style
+    const apply = (rgb: Rgb | null, rgb2?: Rgb | null): void => {
       const [r, g, b] = rgb ?? NEUTRAL
-      const style = document.documentElement.style
       style.setProperty('--ar', String(r))
       style.setProperty('--ag', String(g))
       style.setProperty('--ab', String(b))
+      const [r2, g2, b2] = rgb2 ?? [r, g, b]
+      style.setProperty('--ar2', String(r2))
+      style.setProperty('--ag2', String(g2))
+      style.setProperty('--ab2', String(b2))
     }
+    if (accentMode === 'fixed') {
+      apply(hexToRgb(fixedAccent) ?? NEUTRAL)
+      return
+    }
+    if (!dynamic) {
+      apply(null)
+      return
+    }
+    const url = coverUrl(track, '100x100')
     if (!url) {
       apply(null)
       return
     }
-    void dominantColor(url).then((rgb) => !stale && apply(rgb))
+    let stale = false
+    if (accentMode === 'duotone') {
+      void dominantPair(url).then((pair) => {
+        if (!stale) apply(pair?.[0] ?? null, pair?.[1] ?? null)
+      })
+    } else {
+      void dominantColor(url).then((rgb) => !stale && apply(rgb, rgb))
+    }
     return () => {
       stale = true
     }
-  }, [track, dynamic])
+  }, [track, dynamic, accentMode, fixedAccent])
 }
 
 /** Pushes settings to the places that act on them: the main process, the player and the document. */
@@ -146,6 +174,14 @@ function useSettingsEffects(): void {
   const speed = useSettings((s) => s.speed)
   const gains = useSettings((s) => s.eqGains)
   const closeToTray = useSettings((s) => s.closeToTray)
+  const glassOpacity = useSettings((s) => s.glassOpacity)
+  const glassBlurPx = useSettings((s) => s.glassBlurPx)
+  const uiRadius = useSettings((s) => s.uiRadius)
+  const glassBorder = useSettings((s) => s.glassBorder)
+  const uiFont = useSettings((s) => s.uiFont)
+  const listDensity = useSettings((s) => s.listDensity)
+  const appIconTheme = useSettings((s) => s.appIconTheme)
+  const bgMode = useSettings((s) => s.bgMode)
 
   useEffect(() => {
     void window.api.setQuality(quality)
@@ -154,6 +190,33 @@ function useSettingsEffects(): void {
     document.documentElement.dataset.motion = motionLevel
     document.documentElement.dataset.richBlur = isRichBlurAllowed(motionLevel) ? 'true' : 'false'
   }, [motionLevel])
+  useEffect(() => {
+    const root = document.documentElement
+    const st = root.style
+    st.setProperty('--glass-opacity', String(glassOpacity))
+    st.setProperty('--glass-blur', `${glassBlurPx}px`)
+    st.setProperty('--glass-border-w', `${glassBorder}px`)
+    st.setProperty('--glass-border-alpha', String(Math.min(0.28, glassBorder * 0.1)))
+    st.setProperty(
+      '--ui-radius',
+      uiRadius === 'sharp' ? '6px' : uiRadius === 'pill' ? '22px' : '14px'
+    )
+    st.setProperty(
+      '--ui-font',
+      uiFont === 'mono'
+        ? "'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace"
+        : uiFont === 'serif'
+          ? "'New York', Georgia, 'Times New Roman', serif"
+          : uiFont === 'inter'
+            ? "'Inter', -apple-system, BlinkMacSystemFont, sans-serif"
+            : "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, sans-serif"
+    )
+    root.dataset.uiRadius = uiRadius
+    root.dataset.uiFont = uiFont
+    root.dataset.density = listDensity
+    root.dataset.iconTheme = appIconTheme
+    root.dataset.bgMode = bgMode
+  }, [glassOpacity, glassBlurPx, uiRadius, glassBorder, uiFont, listDensity, appIconTheme, bgMode])
   useEffect(() => {
     const syncVisibility = (): void => {
       document.documentElement.dataset.hidden = document.hidden ? 'true' : 'false'

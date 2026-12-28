@@ -1500,6 +1500,70 @@ input:focus-visible {
   padding-top: 80px;
   color: var(--muted);
 }
+.search-artists-section {
+  margin-bottom: 18px;
+}
+.search-artists-section .section-title,
+.search-artists-section + section .section-title {
+  margin-bottom: 10px;
+}
+.search-artists {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+}
+.artist-chip {
+  flex: 0 0 auto;
+  width: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 10px 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+.artist-chip:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgb(var(--accent) / 0.45);
+}
+.artist-chip-avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+  font-size: 24px;
+}
+.artist-chip-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.artist-chip-name {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+.artist-chip-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
 .float {
   display: grid;
   opacity: 0.55;
@@ -3323,6 +3387,7 @@ html[data-platform='linux'] .sidebar {
   opacity: 0.38;
   cursor: default;
 }
+
 .setting-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -3583,4 +3648,152 @@ html[data-platform='linux'] .sidebar {
 .wv-menu-item:disabled {
   opacity: 0.38;
   cursor: default;
+}
+
+/* ---------- Extended customization styles ---------- */
+:root {
+  --glass-opacity: 0.72;
+  --glass-blur: 24px;
+  --glass-border-w: 1px;
+  --glass-border-alpha: 0.1;
+  --ui-radius: 14px;
+  --ui-font:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, sans-serif;
+}
+
+body,
+button,
+input,
+textarea {
+  font-family: var(--ui-font);
+}
+
+.window-shell {
+  border-radius: var(--ui-radius);
+}
+
+:root[data-rich-blur='true'] .settings-card,
+:root[data-rich-blur='true'] .sidebar.is-detached,
+:root[data-rich-blur='true'] .chip {
+  backdrop-filter: blur(var(--glass-blur));
+}
+
+.ambient.oled {
+  background: #000 !important;
+}
+.ambient.oled span,
+.ambient.oled::after {
+  display: none !important;
+}
+.ambient-cover-bg {
+  position: absolute;
+  inset: -40px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(52px) brightness(0.32) saturate(1.45);
+  transform: scale(1.08);
+  opacity: 0.85;
+}
+.ambient-custom-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.42;
+}
+.liquid-blob {
+  position: absolute;
+  width: 58vw;
+  height: 58vw;
+  border-radius: 50%;
+  filter: blur(72px);
+  opacity: 0.28;
+  pointer-events: none;
+  animation: liquid-drift 18s ease-in-out infinite alternate;
+}
+.liquid-blob.a {
+  left: -12vw;
+  top: -12vh;
+  background: rgb(var(--ar) var(--ag) var(--ab));
+}
+.liquid-blob.b {
+  right: -12vw;
+  bottom: -12vh;
+  background: rgb(var(--ar2, var(--ar)) var(--ag2, var(--ag)) var(--ab2, var(--ab)));
+  animation-delay: -9s;
+}
+@keyframes liquid-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(8vw, 6vh, 0) scale(1.16);
+  }
+}
+
+/* Cover animation modes */
+.cover.anim-vinyl {
+  border-radius: 50% !important;
+}
+.cover.anim-vinyl.live img {
+  animation: vinyl-spin 14s linear infinite;
+}
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* List density */
+:root[data-density='compact'] .row {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+:root[data-density='comfortable'] .row {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+/* Lyrics customization */
+.lyrics.size-sm .lyric-line {
+  font-size: 22px;
+}
+.lyrics.size-lg .lyric-line {
+  font-size: 34px;
+}
+.lyrics.align-center .lyric-line,
+.lyrics.align-center .lyrics-plain {
+  text-align: center;
+  transform-origin: center center;
+}
+.lyrics.style-glow .lyric-line.active {
+  text-shadow:
+    0 0 28px rgb(var(--accent) / 0.72),
+    0 0 10px rgb(var(--accent) / 0.5);
+}
+.lyrics.style-blur .lyric-line:not(.active) {
+  filter: blur(1.4px);
+}
+.lyrics.style-blur .lyric-line:hover {
+  filter: none;
+}
+
+/* UI radius overrides */
+:root[data-ui-radius='sharp'] .settings-card,
+:root[data-ui-radius='sharp'] .row,
+:root[data-ui-radius='sharp'] .chip,
+:root[data-ui-radius='sharp'] .artist-chip {
+  border-radius: 6px;
+}
+:root[data-ui-radius='pill'] .chip,
+:root[data-ui-radius='pill'] .search-box {
+  border-radius: 999px;
+}
+:root[data-ui-radius='pill'] .settings-card,
+:root[data-ui-radius='pill'] .artist-chip {
+  border-radius: 24px;
 }

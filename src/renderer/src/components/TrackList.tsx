@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Track } from '../../../shared/types'
-import { coverUrl, formatTime } from '../lib/cover'
+import { artistNames, coverUrl, formatTime } from '../lib/cover'
 import { isTauri, rustPreview } from '../lib/tauri-bridge'
-import { usePlayer } from '../store/player'
+import { openSimilar } from '../store/nav'
+import { enqueueNext, toggleLike, usePlayer } from '../store/player'
+import { useSettings } from '../store/settings'
+import { showToast } from '../store/toast'
 import ArtistLinks from './ArtistLinks'
 import { MoreIcon } from './Icons'
 import LikeButton from './LikeButton'
@@ -77,6 +80,9 @@ function Row({
   const cover = coverUrl(track, '100x100')
   const [menu, setMenu] = useState<MenuPoint | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  const density = useSettings((s) => s.listDensity)
+  const dblAction = useSettings((s) => s.doubleClickTrackAction)
+  const rowH = density === 'compact' ? 44 : density === 'comfortable' ? 68 : 56
 
   return (
     <motion.div
@@ -113,8 +119,8 @@ function Row({
         event.preventDefault()
         setMenu({ x: event.clientX, y: event.clientY })
       }}
-      initial={{ opacity: 0, y: 14, height: 56 }}
-      animate={{ opacity: 1, y: 0, height: 56 }}
+      initial={{ opacity: 0, y: 14, height: rowH }}
+      animate={{ opacity: 1, y: 0, height: rowH }}
       exit={
         collapseOnExit
           ? { opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, x: -24 }
@@ -132,6 +138,23 @@ function Row({
       onClick={() => {
         onHoverLeave?.()
         onPlay(index)
+      }}
+      onDoubleClick={(event) => {
+        if (dblAction === 'play') return
+        event.stopPropagation()
+        if (dblAction === 'queue') {
+          enqueueNext([track])
+          showToast(`Добавлено следующим: ${track.title}`)
+        } else if (dblAction === 'like') {
+          void toggleLike(track)
+        } else if (dblAction === 'similar') {
+          openSimilar({
+            id: track.id,
+            title: track.title,
+            artist: artistNames(track),
+            coverUri: track.coverUri
+          })
+        }
       }}
     >
       <div className="thumb">

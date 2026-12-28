@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { Track } from '../../../shared/types'
+import type { ArtistInfo, Track } from '../../../shared/types'
 import { parseYandexLink } from '../../../shared/yandex-link'
-import { isTauri, rustChart } from '../lib/tauri-bridge'
+import { coverUrl, trackWord } from '../lib/cover'
+import { isTauri, rustChart, rustSearch } from '../lib/tauri-bridge'
 import { openYandexLink } from '../store/links'
+import { openCollection } from '../store/nav'
 import { currentTrack, playTracks, usePlayer } from '../store/player'
 import { showToast } from '../store/toast'
 import { SearchIcon } from './Icons'
@@ -15,7 +17,29 @@ const LINK_DELAY_MS = 200
 
 interface Outcome {
   query: string
+  artists: ArtistInfo[]
   tracks: Track[] | null
+}
+
+function ArtistChip({ artist }: { artist: ArtistInfo }): JSX.Element {
+  const avatar = coverUrl(artist, '200x200')
+  return (
+    <motion.button
+      type="button"
+      className="artist-chip"
+      onClick={() => openCollection({ type: 'artist', id: artist.id })}
+      whileHover={{ y: -2, scale: 1.02 }}
+      whileTap={{ scale: 0.96 }}
+    >
+      <span className="artist-chip-avatar">
+        {avatar ? <img src={avatar} alt="" loading="lazy" /> : <span>♪</span>}
+      </span>
+      <span className="artist-chip-name">{artist.name}</span>
+      {artist.trackCount !== undefined && artist.trackCount > 0 && (
+        <span className="artist-chip-meta">{trackWord(artist.trackCount)}</span>
+      )}
+    </motion.button>
+  )
 }
 
 export default function SearchPage({ focusSignal }: { focusSignal: number }): JSX.Element {
@@ -61,10 +85,25 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
     if (!query || link) return
     let stale = false
     const timer = setTimeout(() => {
-      window.api
-        .search(query)
-        .then((tracks) => !stale && setOutcome({ query, tracks }))
-        .catch(() => !stale && setOutcome({ query, tracks: null }))
+      if (isTauri) {
+        rustSearch
+          .all(query)
+          .then(
+            (res) =>
+              !stale &&
+              setOutcome({
+                query,
+                artists: Array.isArray(res.artists) ? res.artists : [],
+                tracks: Array.isArray(res.tracks) ? res.tracks : []
+              })
+          )
+          .catch(() => !stale && setOutcome({ query, artists: [], tracks: null }))
+      } else {
+        window.api
+          .search(query)
+          .then((tracks) => !stale && setOutcome({ query, artists: [], tracks }))
+          .catch(() => !stale && setOutcome({ query, artists: [], tracks: null }))
+      }
     }, DEBOUNCE_MS)
     return () => {
       stale = true
@@ -73,7 +112,9 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
   }, [query, link])
 
   const settled = outcome?.query === query
+  const artists = outcome?.artists ?? []
   const tracks = outcome?.tracks ?? []
+  const hasAnyResult = artists.length > 0 || tracks.length > 0
   const loading = query !== '' && !settled && !link
 
   return (
@@ -155,7 +196,7 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
             <p className="muted">Начни вводить название, результаты появятся сами</p>
           </motion.div>
         )}
-        {query && loading && tracks.length === 0 && (
+        {query && loading && !hasAnyResult && (
           <motion.div key="skeleton" exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
             <Skeleton rows={7} />
           </motion.div>
@@ -170,23 +211,38 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
             Поиск не сработал, попробуй ещё раз
           </motion.p>
         )}
-        {query && settled && outcome.tracks?.length === 0 && (
+        {query && settled && outcome.tracks !== null && !hasAnyResult && (
           <motion.p key="empty" className="muted" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             Ничего не нашлось
           </motion.p>
         )}
-        {query && tracks.length > 0 && (
+        {query && hasAnyResult && (
           <motion.div
             key="results"
             animate={{ opacity: loading ? 0.45 : 1 }}
             transition={{ duration: 0.2 }}
           >
-            <TrackList
-              tracks={tracks}
-              onPlay={(i) => playTracks(tracks, i)}
-              activeIndex={tracks.findIndex((t) => t.id === playingId)}
-              enablePreview
-            />
+            {artists.length > 0 && (
+              <section className="search-artists-section">
+                <h3 className="section-title">Исполнители</h3>
+                <div className="search-artists">
+                  {artists.map((artist) => (
+                    <ArtistChip key={artist.id} artist={artist} />
+                  ))}
+                </div>
+              </section>
+            )}
+            {tracks.length > 0 && (
+              <section>
+                {artists.length > 0 && <h3 className="section-title">Треки</h3>}
+                <TrackList
+                  tracks={tracks}
+                  onPlay={(i) => playTracks(tracks, i)}
+                  activeIndex={tracks.findIndex((t) => t.id === playingId)}
+                  enablePreview
+                />
+              </section>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

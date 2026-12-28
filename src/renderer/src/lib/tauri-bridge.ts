@@ -21,6 +21,7 @@ import type {
   PlaylistInfo,
   Quality,
   Restore,
+  SearchResults,
   Track,
   WaveBatch,
   WaveEvent
@@ -167,6 +168,10 @@ export const rustCache = {
 
 export const rustChart = {
   fetch: (): Promise<Track[]> => invoke('ym_chart')
+}
+
+export const rustSearch = {
+  all: (text: string): Promise<SearchResults> => invoke('ym_search_all', { text })
 }
 
 export const rustWaveTuned = {

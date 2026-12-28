@@ -132,6 +132,16 @@ class YandexClient(private val token: String, private val http: OkHttpClient = s
         return result["tracks"]["results"].list().map(::normalizeTrack)
     }
 
+    suspend fun searchAll(text: String): app.trashee.data.SearchResults {
+        val result = request(
+            "/search",
+            CallSpec(query = mapOf("text" to text, "nocorrect" to false, "type" to "all", "page" to 0, "playlist-in-best" to true)),
+        )
+        val artists = result["artists"]["results"].list().mapNotNull(::normalizeArtistInfo).take(12)
+        val tracks = result["tracks"]["results"].list().map(::normalizeTrack)
+        return app.trashee.data.SearchResults(artists = artists, tracks = tracks)
+    }
+
     suspend fun tracks(ids: List<String>): List<Track> {
         if (ids.isEmpty()) return emptyList()
         if (ids.size <= TRACKS_PER_REQUEST) {

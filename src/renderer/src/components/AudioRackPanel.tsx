@@ -154,9 +154,29 @@ function RackRange({
 export default function AudioRackPanel(): JSX.Element {
   const eqPreset = useSettings((s) => s.eqPreset)
   const eqGains = useSettings((s) => s.eqGains)
+  const deviceProfiles = useSettings((s) => s.audioDeviceProfiles)
   const dsp = useDsp((s) => s)
   const [proOpen, setProOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const saveDeviceProfile = (key: string, label: string): void => {
+    updateSettings({
+      audioDeviceProfiles: {
+        ...deviceProfiles,
+        [key]: { label, eqPreset, eqGains: [...eqGains] }
+      }
+    })
+    playUiSound('confirm')
+    showToast(`Профиль «${label}» сохранён`)
+  }
+
+  const applyDeviceProfile = (key: string): void => {
+    const prof = deviceProfiles[key]
+    if (!prof) return
+    playUiSound('tap')
+    updateSettings({ eqPreset: prof.eqPreset, eqGains: [...prof.eqGains] })
+    showToast(`Профиль «${prof.label}» применён`)
+  }
 
   const setBand = (band: number, gain: number): void => {
     updateSettings({
@@ -292,6 +312,37 @@ export default function AudioRackPanel(): JSX.Element {
             {item.label}
           </motion.button>
         ))}
+      </div>
+
+      <div className="eq-presets" style={{ alignItems: 'center' }}>
+        <span className="muted" style={{ fontSize: 11.5, marginRight: 2 }}>
+          Устройства:
+        </span>
+        {[
+          { key: 'headphones', label: 'Наушники' },
+          { key: 'speakers', label: 'Колонки' },
+          { key: 'bluetooth', label: 'Bluetooth' }
+        ].map((dev) => {
+          const saved = deviceProfiles[dev.key]
+          return (
+            <button
+              key={dev.key}
+              type="button"
+              className={`chip${saved ? ' on' : ''}`}
+              title={
+                saved
+                  ? 'Клик — применить, двойной клик — перезаписать текущим EQ'
+                  : 'Клик — сохранить текущий EQ для этого устройства'
+              }
+              onClick={() =>
+                saved ? applyDeviceProfile(dev.key) : saveDeviceProfile(dev.key, dev.label)
+              }
+              onDoubleClick={() => saveDeviceProfile(dev.key, dev.label)}
+            >
+              {dev.label}
+            </button>
+          )
+        })}
       </div>
 
       <EqCurve gains={eqGains} onChangeBand={setBand} />

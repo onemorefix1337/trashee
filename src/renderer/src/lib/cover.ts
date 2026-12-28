@@ -68,6 +68,73 @@ export async function dominantColor(url: string): Promise<Rgb | null> {
   return color
 }
 
+const duotoneCache = new Map<string, [Rgb, Rgb] | null>()
+
+/** Extracts two contrasting dominant colors from the cover for duotone gradients and accents. */
+export async function dominantPair(url: string): Promise<[Rgb, Rgb] | null> {
+  if (duotoneCache.has(url)) return duotoneCache.get(url) ?? null
+  const pair = await new Promise<[Rgb, Rgb] | null>((resolve) => {
+    const image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.onload = () => {
+      const size = 24
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) return resolve(null)
+      ctx.drawImage(image, 0, 0, size, size)
+      const { data } = ctx.getImageData(0, 0, size, size)
+      const buckets: Rgb[] = []
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i]
+        const g = data[i + 1]
+        const b = data[i + 2]
+        const max = Math.max(r, g, b)
+        const min = Math.min(r, g, b)
+        if (max < 42 || min > 225) continue
+        if (max - min > 24) buckets.push([r, g, b])
+      }
+      if (buckets.length === 0) return resolve(null)
+      const first = buckets[0]
+      let best = first
+      let bestDist = -1
+      for (const c of buckets) {
+        const d = Math.hypot(c[0] - first[0], c[1] - first[1], c[2] - first[2])
+        if (d > bestDist) {
+          bestDist = d
+          best = c
+        }
+      }
+      if (bestDist < 36) {
+        best = [
+          Math.min(255, first[0] + 50),
+          Math.max(0, first[1] - 25),
+          Math.min(255, first[2] + 65)
+        ]
+      }
+      resolve([first, best])
+    }
+    image.onerror = () => resolve(null)
+    image.src = url
+  })
+  duotoneCache.set(url, pair)
+  if (duotoneCache.size > 150) {
+    const oldest = duotoneCache.keys().next().value
+    if (oldest !== undefined) duotoneCache.delete(oldest)
+  }
+  return pair
+}
+
+export function hexToRgb(hex: string): Rgb | null {
+  const clean = hex.trim().replace(/^#/, '')
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16)
+  ]
+}
+
 export function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
   const total = Math.floor(seconds)

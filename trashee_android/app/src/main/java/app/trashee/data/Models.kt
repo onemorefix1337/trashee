@@ -6,6 +6,19 @@ import kotlinx.serialization.Serializable
 data class Artist(val id: Long, val name: String)
 
 @Serializable
+data class ArtistInfo(
+    val id: Long,
+    val name: String,
+    val coverUri: String?,
+    val trackCount: Int?,
+)
+
+data class SearchResults(
+    val artists: List<ArtistInfo>,
+    val tracks: List<Track>,
+)
+
+@Serializable
 data class Album(val id: Long, val title: String, val year: Int?)
 
 @Serializable

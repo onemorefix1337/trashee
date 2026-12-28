@@ -1,20 +1,33 @@
 import { useEffect, useRef, type JSX } from 'react'
+import { coverUrl } from '../lib/cover'
 import { createAmbientWebGL } from '../lib/webgl-vis'
-import { usePlayer } from '../store/player'
+import { currentTrack, usePlayer } from '../store/player'
 import { useSettings } from '../store/settings'
 
 /**
- * Audio-reactive ambient mesh background rendered via a single WebGL1 shader pass
- * (~0% CPU, silky 60 FPS even on weak GPUs like GT 710). Falls back to Canvas2D cleanly.
+ * Customizable background layer:
+ * - ambient: single-pass WebGL1 mesh shader (~0% CPU, 60 FPS even on weak GPUs)
+ * - oled: pure OLED black (#000) with zero GPU blur overhead
+ * - blur: blurred cover art backdrop
+ * - liquid: dual-color animated mesh driven by --accent and --accent2
+ * - custom: user-picked image/video behind frosted glass
  */
 export default function Ambient(): JSX.Element {
   const playing = usePlayer((s) => s.playing)
+  const track = usePlayer(currentTrack)
   const motion = useSettings((s) => s.motion)
+  const bgMode = useSettings((s) => s.bgMode)
+  const bgCustomUrl = useSettings((s) => s.bgCustomUrl)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  const coverSrc = bgMode === 'blur' ? coverUrl(track, '400x400') : null
+  const useShader = (bgMode === 'ambient' || bgMode === 'liquid') && motion !== 'off'
+  const isCustomVideo =
+    bgMode === 'custom' && /^data:video\/|\.mp4($|\?)|\.webm($|\?)/i.test(bgCustomUrl)
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || motion === 'off') return
+    if (!canvas || !useShader) return
 
     const glRenderer = createAmbientWebGL(canvas)
     const ctx = glRenderer ? null : canvas.getContext('2d')
@@ -54,12 +67,13 @@ export default function Ambient(): JSX.Element {
         return
       }
       if (frame++ % 20 === 0) readAccent()
-      const speed = playing ? (motion === 'reduced' ? 0.004 : 0.011) : 0.0025
+      const baseSpeed = bgMode === 'liquid' ? 0.019 : 0.011
+      const speed = playing ? (motion === 'reduced' ? baseSpeed * 0.4 : baseSpeed) : 0.0025
       t += speed
       liveSmooth += ((playing ? 1 : 0) - liveSmooth) * 0.04
 
       if (glRenderer) {
-        glRenderer.render(t, rgb, liveSmooth)
+        glRenderer.render(t, rgb, bgMode === 'liquid' ? Math.max(0.75, liveSmooth) : liveSmooth)
       } else if (ctx) {
         const w = canvas.width
         const h = canvas.height
@@ -77,12 +91,6 @@ export default function Ambient(): JSX.Element {
             y: 0.76 + Math.sin(t * 0.8) * 0.12,
             rad: 0.64,
             a: playing ? 0.28 : 0.14
-          },
-          {
-            x: 0.52 + Math.sin(t * 0.55 + 1.8) * 0.2,
-            y: 0.48 + Math.cos(t * 0.6 + 1.2) * 0.18,
-            rad: 0.52,
-            a: playing ? 0.2 : 0.09
           }
         ]
         blobs.forEach((blob, idx) => {
@@ -90,8 +98,8 @@ export default function Ambient(): JSX.Element {
           const cy = blob.y * h
           const radius = blob.rad * Math.max(w, h)
           const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
-          const cr = idx === 1 ? Math.min(255, r + 40) : idx === 2 ? Math.max(0, r - 30) : r
-          const cg = idx === 1 ? Math.max(0, g - 20) : idx === 2 ? Math.min(255, g + 35) : g
+          const cr = idx === 1 ? Math.min(255, r + 40) : r
+          const cg = idx === 1 ? Math.max(0, g - 20) : g
           const cb = idx === 1 ? Math.min(255, b + 20) : b
           grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${blob.a})`)
           grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`)
@@ -109,14 +117,45 @@ export default function Ambient(): JSX.Element {
       window.removeEventListener('resize', resize)
       glRenderer?.dispose()
     }
-  }, [playing, motion])
+  }, [playing, motion, bgMode, useShader])
+
+  if (bgMode === 'oled') {
+    return <div className="ambient oled" aria-hidden="true" />
+  }
 
   return (
-    <div className={`ambient${playing ? ' live' : ''}`} aria-hidden="true">
-      {motion !== 'off' && <canvas ref={canvasRef} className="ambient-mesh-canvas" />}
-      <span />
-      <span />
-      <span />
+    <div className={`ambient mode-${bgMode}${playing ? ' live' : ''}`} aria-hidden="true">
+      {useShader && <canvas ref={canvasRef} className="ambient-mesh-canvas" />}
+      {bgMode === 'blur' && coverSrc && (
+        <div className="ambient-cover-bg" style={{ backgroundImage: `url("${coverSrc}")` }} />
+      )}
+      {bgMode === 'custom' &&
+        bgCustomUrl &&
+        (isCustomVideo ? (
+          <video
+            className="ambient-custom-media"
+            src={bgCustomUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+          />
+        ) : (
+          <div className="ambient-cover-bg" style={{ backgroundImage: `url("${bgCustomUrl}")` }} />
+        ))}
+      {bgMode === 'ambient' && (
+        <>
+          <span />
+          <span />
+          <span />
+        </>
+      )}
+      {bgMode === 'liquid' && (
+        <>
+          <span className="liquid-blob a" />
+          <span className="liquid-blob b" />
+        </>
+      )}
     </div>
   )
 }

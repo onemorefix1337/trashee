@@ -1,4 +1,5 @@
 import { useId, type JSX } from 'react'
+import { useSettings } from '../store/settings'
 
 // Same five bars as resources/icon.svg: x offset from the first bar, and height.
 const BARS = [
@@ -9,6 +10,15 @@ const BARS = [
   { x: 400, y: 170, height: 160 }
 ]
 
+const ICON_PALETTES: Record<string, [string, string, string]> = {
+  default: ['#ff6b8b', '#ff9a62', '#8f6bff'],
+  oled: ['#ffffff', '#d4d4d8', '#71717a'],
+  gradient: ['#38bdf8', '#818cf8', '#e879f9'],
+  neon: ['#00f5d4', '#00bbf9', '#9b5de5'],
+  vinyl: ['#fbbf24', '#f59e0b', '#78350f'],
+  retro: ['#f43f5e', '#fb923c', '#facc15']
+}
+
 /** The trashee mark; with `animated` the bars bounce like an equalizer. */
 export default function Logo({
   size = 96,
@@ -18,6 +28,8 @@ export default function Logo({
   animated?: boolean
 }): JSX.Element {
   const gradient = useId()
+  const iconTheme = useSettings((s) => s.appIconTheme)
+  const [c0, c1, c2] = ICON_PALETTES[iconTheme] ?? ICON_PALETTES.default
   return (
     <svg
       className={`logo${animated ? ' animated' : ''}`}
@@ -29,9 +41,9 @@ export default function Logo({
     >
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ff6b8b" />
-          <stop offset="0.55" stopColor="#ff9a62" />
-          <stop offset="1" stopColor="#8f6bff" />
+          <stop offset="0" stopColor={c0} />
+          <stop offset="0.55" stopColor={c1} />
+          <stop offset="1" stopColor={c2} />
         </linearGradient>
       </defs>
       {BARS.map((bar, i) => (

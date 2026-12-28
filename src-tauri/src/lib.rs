@@ -53,7 +53,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::{oneshot, RwLock};
 use types::{
     Account, AppInfo, AudioPlayerState, CacheInfo, Collection, CollectionRef, Lyrics,
-    LyricsQuery, OfflineState, Pin, PlaylistInfo, PresenceInfo, Quality, Restore, Track, WaveBatch,
+    LyricsQuery, OfflineState, Pin, PlaylistInfo, PresenceInfo, Quality, Restore, SearchResults,
+    Track, WaveBatch,
 };
 use yandex::{
     build_system_proxy_http_client, build_yandex_http_client, extract_oauth_error,
@@ -582,6 +583,16 @@ async fn ym_search(state: State<'_, AppState>, text: String) -> Result<Vec<Track
         .require_api()
         .await?
         .search(&text)
+        .await
+        .map_err(|e| e.message)
+}
+
+#[tauri::command]
+async fn ym_search_all(state: State<'_, AppState>, text: String) -> Result<SearchResults, String> {
+    state
+        .require_api()
+        .await?
+        .search_all(&text)
         .await
         .map_err(|e| e.message)
 }
@@ -2542,6 +2553,7 @@ pub fn run() {
             app_copy,
             app_open_external,
             ym_search,
+            ym_search_all,
             ym_liked,
             ym_liked_ids,
             ym_set_like,

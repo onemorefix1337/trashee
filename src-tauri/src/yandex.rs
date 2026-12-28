@@ -1,6 +1,6 @@
 use crate::types::{
-    Account, Album, AlbumInfo, Artist, Collection, CollectionRef, DeviceCode, FileInfo, Pin,
-    PlaylistInfo, Quality, Track, WaveBatch,
+    Account, Album, AlbumInfo, Artist, ArtistInfo, Collection, CollectionRef, DeviceCode, FileInfo,
+    Pin, PlaylistInfo, Quality, SearchResults, Track, WaveBatch,
 };
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -373,6 +373,35 @@ impl YandexMusicClient {
             .cloned()
             .unwrap_or_default();
         Ok(items.iter().map(normalize_track).collect())
+    }
+
+    pub async fn search_all(&self, text: &str) -> Result<SearchResults, ApiError> {
+        let query = [
+            ("text", text.to_string()),
+            ("nocorrect", "false".to_string()),
+            ("type", "all".to_string()),
+            ("page", "0".to_string()),
+            ("playlist-in-best", "true".to_string()),
+        ];
+        let result = self
+            .request(reqwest::Method::GET, "/search", &query, None, None, None)
+            .await?;
+        let artists = result
+            .pointer("/artists/results")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(normalize_artist_info)
+                    .take(12)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let tracks = result
+            .pointer("/tracks/results")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().map(normalize_track).collect())
+            .unwrap_or_default();
+        Ok(SearchResults { artists, tracks })
     }
 
     pub async fn tracks(&self, ids: &[String]) -> Result<Vec<Track>, ApiError> {
@@ -1457,6 +1486,25 @@ fn normalize_pin(raw: &Value) -> Option<Pin> {
         }
         _ => None,
     }
+}
+
+fn normalize_artist_info(raw: &Value) -> Option<ArtistInfo> {
+    let id = as_i64(raw.get("id"))?;
+    let name = raw
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
+    let track_count = raw
+        .pointer("/counts/tracks")
+        .and_then(|v| v.as_u64())
+        .map(|n| n as usize);
+    Some(ArtistInfo {
+        id,
+        name,
+        cover_uri: cover_of(raw),
+        track_count,
+    })
 }
 
 fn normalize_album_info(raw: &Value) -> Option<AlbumInfo> {

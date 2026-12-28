@@ -5127,7 +5127,7 @@ dependencies = [
 
 [[package]]
 name = "trashee"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "aes",
  "arboard",

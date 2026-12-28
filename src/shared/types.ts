@@ -3,6 +3,18 @@ export interface Artist {
   name: string
 }
 
+export interface ArtistInfo {
+  id: number
+  name: string
+  coverUri?: string
+  trackCount?: number
+}
+
+export interface SearchResults {
+  artists: ArtistInfo[]
+  tracks: Track[]
+}
+
 export interface Album {
   id: number
   title: string

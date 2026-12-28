@@ -5,7 +5,7 @@ import type { Lyrics, Track } from '../../../shared/types'
 import { cachedLyrics, loadLyrics, subscribeLyrics } from '../lib/lyrics'
 import { isTauri } from '../lib/tauri-bridge'
 import { seek, usePlayer } from '../store/player'
-import { useSettings } from '../store/settings'
+import { updateSettings, useSettings } from '../store/settings'
 import {
   cancelWhisperTranscription,
   getWhisperStatus,
@@ -27,12 +27,14 @@ const opacityFor = (distance: number): number =>
 
 function KaraokeText({
   line,
-  nextTime
+  nextTime,
+  offsetSec
 }: {
   line: { time: number; text: string; words?: { time: number; end: number; text: string }[] }
   nextTime?: number
+  offsetSec: number
 }): JSX.Element {
-  const position = usePlayer((s) => s.position + LYRIC_LEAD_SECONDS)
+  const position = usePlayer((s) => s.position + LYRIC_LEAD_SECONDS + offsetSec)
   const words = karaokeWords(line, nextTime, position)
   if (words.length === 0) return <>♪</>
   return (
@@ -65,6 +67,18 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const autoTriedRef = useRef<string>('')
   const whisperAuto = useSettings((s) => s.whisperAuto)
   const whisperTier = useSettings((s) => s.whisperTier)
+  const lyricsSize = useSettings((s) => s.lyricsSize)
+  const lyricsAlign = useSettings((s) => s.lyricsAlign)
+  const lyricsStyle = useSettings((s) => s.lyricsStyle)
+  const lyricsOffsets = useSettings((s) => s.lyricsOffsets)
+  const offsetSec = lyricsOffsets[track.id] ?? 0
+  const shiftOffset = (delta: number): void => {
+    const nextVal = Math.max(-10, Math.min(10, Math.round((offsetSec + delta) * 10) / 10))
+    const nextMap = { ...lyricsOffsets }
+    if (Math.abs(nextVal) < 0.001) delete nextMap[track.id]
+    else nextMap[track.id] = nextVal
+    updateSettings({ lyricsOffsets: nextMap })
+  }
   const whisperProgress = useWhisper((s) =>
     s.progress && s.progress.trackId === track.id ? s.progress : null
   )
@@ -95,7 +109,9 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const lyrics = cachedLyrics(track.id) ?? own?.lyrics ?? null
   const failed = own?.failed === true && !lyrics
   const lines = lyrics?.synced ?? null
-  const active = usePlayer((s) => (lines ? activeLine(lines, s.position + LYRIC_LEAD_SECONDS) : -1))
+  const active = usePlayer((s) =>
+    lines ? activeLine(lines, s.position + LYRIC_LEAD_SECONDS + offsetSec) : -1
+  )
   const transcribing =
     whisperProgress?.status === 'starting' || whisperProgress?.status === 'running'
 
@@ -220,13 +236,13 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
               animate={{
                 opacity: targetOpacity,
                 scale: isCur ? 1.045 : 1,
-                x: isCur ? 6 : 0
+                x: isCur && lyricsAlign === 'left' ? 6 : 0
               }}
               transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-              onClick={() => seek(line.time)}
+              onClick={() => seek(Math.max(0, line.time - offsetSec))}
             >
-              {isCur && line.text ? (
-                <KaraokeText line={line} nextTime={lines[i + 1]?.time} />
+              {isCur && line.text && lyricsStyle === 'karaoke' ? (
+                <KaraokeText line={line} nextTime={lines[i + 1]?.time} offsetSec={offsetSec} />
               ) : (
                 line.text || '♪'
               )}
@@ -292,7 +308,7 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   return (
     <div
       ref={box}
-      className={`lyrics${lines ? ' synced' : ''}`}
+      className={`lyrics${lines ? ' synced' : ''} size-${lyricsSize} align-${lyricsAlign} style-${lyricsStyle}`}
       onWheel={pauseFollowing}
       onTouchMove={pauseFollowing}
     >
@@ -326,7 +342,30 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
               {lines ? ' · с синхронизацией' : ' · без синхронизации'}
             </p>
           )}
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {lines && (
+              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                <button
+                  className="chip"
+                  type="button"
+                  title="Сдвинуть текст раньше"
+                  onClick={() => shiftOffset(-0.1)}
+                >
+                  −0.1с
+                </button>
+                <span className="muted" style={{ fontSize: 12, minWidth: 38, textAlign: 'center' }}>
+                  {offsetSec > 0 ? `+${offsetSec.toFixed(1)}` : offsetSec.toFixed(1)}с
+                </span>
+                <button
+                  className="chip"
+                  type="button"
+                  title="Сдвинуть текст позже"
+                  onClick={() => shiftOffset(0.1)}
+                >
+                  +0.1с
+                </button>
+              </div>
+            )}
             {isTauri && !transcribing && (
               <button
                 className="chip"

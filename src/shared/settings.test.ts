@@ -59,7 +59,40 @@ test('valid settings survive a round trip', () => {
     waveLanguage: 'russian',
     whisperTier: 'ultra',
     whisperLanguage: 'ru',
-    whisperAuto: true
+    whisperAuto: true,
+    accentMode: 'duotone',
+    fixedAccent: '#ff6b8b',
+    bgMode: 'liquid',
+    bgCustomUrl: '',
+    glassOpacity: 0.65,
+    glassBlurPx: 30,
+    uiRadius: 'pill',
+    glassBorder: 1.5,
+    uiFont: 'mono',
+    listDensity: 'compact',
+    coverAnim: 'vinyl',
+    lyricsSize: 'lg',
+    lyricsAlign: 'center',
+    lyricsStyle: 'glow',
+    lyricsOffsets: { '123': 0.5 },
+    playerHiddenActions: ['sleep'],
+    uiSoundPack: 'vinyl',
+    customStartupSound: '',
+    doubleClickTrackAction: 'queue',
+    doubleClickCoverAction: 'quote',
+    appIconTheme: 'neon',
+    notchHoverDelayMs: 200,
+    notchShowArt: false,
+    notchShowSpectrum: true,
+    notchShowTimer: true,
+    notchShowLike: false,
+    audioDeviceProfiles: {
+      headphones: {
+        label: 'Наушники',
+        eqPreset: 'bass',
+        eqGains: EQ_PRESETS[1].gains
+      }
+    }
   }
   assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(saved))), saved)
 })

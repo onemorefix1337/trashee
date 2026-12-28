@@ -237,9 +237,58 @@ function applyNotchGeom(geom: NotchGeometry): void {
   root.style.setProperty('--notch-h', `${Math.round(geom.height)}px`)
 }
 
-function applyNotchHover(hovered: boolean): void {
-  document.documentElement.dataset.hovered = hovered ? 'true' : 'false'
+let notchHoverTimer: number | null = null
+
+function readMiniPrefs(): {
+  hoverDelayMs: number
+  showArt: boolean
+  showSpectrum: boolean
+  showLike: boolean
+} {
+  try {
+    const raw = JSON.parse(localStorage.getItem('trashee.settings') || '{}') as Record<
+      string,
+      unknown
+    >
+    return {
+      hoverDelayMs: typeof raw.notchHoverDelayMs === 'number' ? raw.notchHoverDelayMs : 120,
+      showArt: raw.notchShowArt !== false,
+      showSpectrum: raw.notchShowSpectrum !== false,
+      showLike: raw.notchShowLike !== false
+    }
+  } catch {
+    return { hoverDelayMs: 120, showArt: true, showSpectrum: true, showLike: true }
+  }
 }
+
+function applyMiniPrefs(): void {
+  const prefs = readMiniPrefs()
+  artWrap.style.display = prefs.showArt ? '' : 'none'
+  likeButton.style.display = prefs.showLike ? '' : 'none'
+  if (miniVisCanvas) miniVisCanvas.style.display = prefs.showSpectrum ? '' : 'none'
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'trashee.settings') applyMiniPrefs()
+})
+
+function applyNotchHover(hovered: boolean): void {
+  if (notchHoverTimer !== null) {
+    window.clearTimeout(notchHoverTimer)
+    notchHoverTimer = null
+  }
+  const delay = hovered ? readMiniPrefs().hoverDelayMs : 0
+  if (delay > 0) {
+    notchHoverTimer = window.setTimeout(() => {
+      notchHoverTimer = null
+      document.documentElement.dataset.hovered = 'true'
+    }, delay)
+  } else {
+    document.documentElement.dataset.hovered = hovered ? 'true' : 'false'
+  }
+}
+
+applyMiniPrefs()
 
 window.mini.onLook(applyLook)
 window.mini.onState(render)

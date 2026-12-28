@@ -1,6 +1,5 @@
 package app.trashee.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +11,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,11 +40,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.trashee.R
 import app.trashee.api.parseYandexLink
+import app.trashee.data.ArtistInfo
+import app.trashee.data.CollectionRef
 import app.trashee.data.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -49,8 +57,46 @@ import kotlinx.coroutines.delay
 private sealed interface SearchState {
     data object Idle : SearchState
     data object Loading : SearchState
-    data class Done(val tracks: List<Track>) : SearchState
+    data class Done(val artists: List<ArtistInfo>, val tracks: List<Track>) : SearchState
     data object Failed : SearchState
+}
+
+@Composable
+private fun ArtistSearchCard(artist: ArtistInfo, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(104.dp)
+            .crystalGlass(RoundedCornerShape(18.dp), surface = Palette.Glass)
+            .pressable(scaleTo = 0.94f, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (artist.coverUri != null) {
+            Cover(
+                artist.coverUri,
+                Modifier.size(64.dp).clip(CircleShape),
+                size = "200x200",
+                radius = 32.dp,
+            )
+        } else {
+            Box(
+                Modifier.size(64.dp).clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Ic(R.drawable.ic_artist, tint = Palette.Muted, size = 32.dp)
+            }
+        }
+        Text(
+            text = artist.name,
+            color = Palette.Text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable
@@ -80,7 +126,8 @@ fun SearchScreen(padding: PaddingValues) {
         delay(400)
         state = SearchState.Loading
         state = try {
-            SearchState.Done((app.repo.api ?: error("Нет связи")).search(text))
+            val res = (app.repo.api ?: error("Нет связи")).searchAll(text)
+            SearchState.Done(res.artists, res.tracks)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -89,7 +136,13 @@ fun SearchScreen(padding: PaddingValues) {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text("Поиск", color = Palette.Text, fontSize = 34.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(
+            "Поиск",
+            color = Palette.Text,
+            fontSize = 34.sp,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            fontWeight = FontWeight.Bold,
+        )
         val searchShape = RoundedCornerShape(26.dp)
         Row(
             Modifier
@@ -113,7 +166,15 @@ fun SearchScreen(padding: PaddingValues) {
         ) {
             Ic(R.drawable.ic_search, tint = Palette.Muted, size = 22.dp)
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Треки, исполнители или ссылка на Яндекс Музыку", color = Palette.Muted, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (query.isEmpty()) {
+                    Text(
+                        "Треки, исполнители или ссылка на Яндекс Музыку",
+                        color = Palette.Muted,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 BasicTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -133,7 +194,7 @@ fun SearchScreen(padding: PaddingValues) {
         Box(Modifier.fillMaxSize()) {
             when (val s = state) {
                 SearchState.Idle -> Text(
-                    "Найди любой трек и включи его", color = Palette.Muted, fontSize = 14.sp,
+                    "Найди любой трек или исполнителя", color = Palette.Muted, fontSize = 14.sp,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
                 )
                 SearchState.Loading -> CircularProgressIndicator(
@@ -143,12 +204,48 @@ fun SearchScreen(padding: PaddingValues) {
                     "Не удалось выполнить поиск", color = Palette.Danger, fontSize = 14.sp,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
                 )
-                is SearchState.Done -> if (s.tracks.isEmpty()) {
+                is SearchState.Done -> if (s.artists.isEmpty() && s.tracks.isEmpty()) {
                     Text("Ничего не найдено", color = Palette.Muted, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
                 } else {
                     LazyColumn(
                         contentPadding = PaddingValues(top = 12.dp, start = 8.dp, end = 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
                     ) {
+                        if (s.artists.isNotEmpty()) {
+                            item(key = "artists-title") {
+                                Text(
+                                    "Исполнители",
+                                    color = Palette.Muted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                            item(key = "artists-row") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(bottom = 12.dp),
+                                ) {
+                                    items(s.artists, key = { it.id }) { artist ->
+                                        ArtistSearchCard(artist) {
+                                            focus.clearFocus()
+                                            nav.push(Route.Collection(CollectionRef.ArtistRef(artist.id)))
+                                        }
+                                    }
+                                }
+                            }
+                            if (s.tracks.isNotEmpty()) {
+                                item(key = "tracks-title") {
+                                    Text(
+                                        "Треки",
+                                        color = Palette.Muted,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
                         itemsIndexed(s.tracks, key = { i, t -> "${t.id}#$i" }) { index, track ->
                             TrackRow(
                                 track, index,

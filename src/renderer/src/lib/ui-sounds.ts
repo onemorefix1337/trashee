@@ -94,6 +94,12 @@ export function playUiSound(kind: UiSoundKind): void {
   if (!s.uiSounds || s.uiSoundsVolume <= 0.01) return
   if (kind === 'startup') {
     const vol = Math.min(0.85, Math.max(0.08, s.uiSoundsVolume * 0.85))
+    if (s.customStartupSound) {
+      const custom = new Audio(s.customStartupSound)
+      custom.volume = Math.min(0.75, Math.max(0.05, vol))
+      void custom.play().catch(() => playStartupSynth(s.uiSoundsVolume))
+      return
+    }
     if (hasTauri) {
       void invoke('ui_play_startup', { volume: vol }).catch(() => {
         void playStartupAsset(vol).catch(() => playStartupSynth(s.uiSoundsVolume))
@@ -109,47 +115,61 @@ export function playUiSound(kind: UiSoundKind): void {
   if (!ac) return
   const vol = Math.min(0.45, Math.max(0.02, s.uiSoundsVolume * 0.32))
   const t = ac.currentTime
+  const pack = s.uiSoundPack
+  const pitch = pack === 'vinyl' ? 0.82 : pack === 'cassette' ? 0.92 : pack === 'mech' ? 1.18 : 1.0
+  const wave: OscillatorType =
+    pack === 'mech' ? 'square' : pack === 'cassette' ? 'triangle' : 'sine'
+  const durMul = pack === 'mech' ? 0.65 : pack === 'vinyl' ? 1.25 : 1.0
 
   switch (kind) {
     case 'hudOpen':
-      playTone(ac, 340, t, 0.28, vol * 0.26, 'sine', 0, 680)
-      playTone(ac, 523.25, t + 0.05, 0.34, vol * 0.22, 'sine')
+      playTone(ac, 340 * pitch, t, 0.28 * durMul, vol * 0.26, wave, 0, 680 * pitch)
+      playTone(ac, 523.25 * pitch, t + 0.05, 0.34 * durMul, vol * 0.22, wave)
       break
     case 'hudClose':
-      playTone(ac, 480, t, 0.26, vol * 0.2, 'sine', 0, 260)
+      playTone(ac, 480 * pitch, t, 0.26 * durMul, vol * 0.2, wave, 0, 260 * pitch)
       break
     case 'tap':
-      playTone(ac, 620, t, 0.08, vol * 0.14, 'triangle', 0, 480)
+      playTone(
+        ac,
+        620 * pitch,
+        t,
+        0.08 * durMul,
+        vol * 0.14,
+        pack === 'glass' ? 'triangle' : wave,
+        0,
+        480 * pitch
+      )
       break
     case 'like':
-      playTone(ac, 523.25, t, 0.18, vol * 0.24, 'sine')
-      playTone(ac, 659.25, t + 0.06, 0.24, vol * 0.22, 'sine')
+      playTone(ac, 523.25 * pitch, t, 0.18 * durMul, vol * 0.24, wave)
+      playTone(ac, 659.25 * pitch, t + 0.06, 0.24 * durMul, vol * 0.22, wave)
       break
     case 'dislike':
-      playTone(ac, 360, t, 0.18, vol * 0.18, 'sine', 0, 260)
+      playTone(ac, 360 * pitch, t, 0.18 * durMul, vol * 0.18, wave, 0, 260 * pitch)
       break
     case 'confirm':
-      playTone(ac, 587.33, t, 0.14, vol * 0.22, 'sine')
-      playTone(ac, 880.0, t + 0.07, 0.22, vol * 0.18, 'sine')
+      playTone(ac, 587.33 * pitch, t, 0.14 * durMul, vol * 0.22, wave)
+      playTone(ac, 880.0 * pitch, t + 0.07, 0.22 * durMul, vol * 0.18, wave)
       break
     case 'handoff':
-      playTone(ac, 392.0, t, 0.32, vol * 0.22, 'sine', -0.75)
-      playTone(ac, 523.25, t + 0.09, 0.34, vol * 0.22, 'sine', 0.0)
-      playTone(ac, 783.99, t + 0.18, 0.38, vol * 0.2, 'sine', 0.75)
+      playTone(ac, 392.0 * pitch, t, 0.32 * durMul, vol * 0.22, wave, -0.75)
+      playTone(ac, 523.25 * pitch, t + 0.09, 0.34 * durMul, vol * 0.22, wave, 0.0)
+      playTone(ac, 783.99 * pitch, t + 0.18, 0.38 * durMul, vol * 0.2, wave, 0.75)
       break
     case 'voiceStart':
-      playTone(ac, 440, t, 0.16, vol * 0.2, 'sine', 0, 587.33)
+      playTone(ac, 440 * pitch, t, 0.16 * durMul, vol * 0.2, wave, 0, 587.33 * pitch)
       break
     case 'voiceOk':
-      playTone(ac, 659.25, t, 0.14, vol * 0.2, 'sine')
+      playTone(ac, 659.25 * pitch, t, 0.14 * durMul, vol * 0.2, wave)
       break
     case 'error':
-      playTone(ac, 210, t, 0.12, vol * 0.22, 'triangle')
-      playTone(ac, 185, t + 0.11, 0.16, vol * 0.18, 'triangle')
+      playTone(ac, 210 * pitch, t, 0.12 * durMul, vol * 0.22, 'triangle')
+      playTone(ac, 185 * pitch, t + 0.11, 0.16 * durMul, vol * 0.18, 'triangle')
       break
     case 'sleepEnd':
-      playTone(ac, 293.66, t, 2.8, vol * 0.28, 'sine')
-      playTone(ac, 440.0, t + 0.2, 2.6, vol * 0.18, 'sine')
+      playTone(ac, 293.66 * pitch, t, 2.8, vol * 0.28, 'sine')
+      playTone(ac, 440.0 * pitch, t + 0.2, 2.6, vol * 0.18, 'sine')
       break
   }
 }

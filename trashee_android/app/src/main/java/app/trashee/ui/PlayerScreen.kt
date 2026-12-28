@@ -260,6 +260,7 @@ fun PlayerScreen() {
                             }
                             Text(
                                 text = artistText,
+                                color = Palette.Muted,
                                 fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

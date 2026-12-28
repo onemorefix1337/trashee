@@ -6,7 +6,32 @@ import { artistNames, coverUrl, dominantColor, type Rgb } from '../lib/cover'
 import { playUiSound } from '../lib/ui-sounds'
 import { showToast } from '../store/toast'
 
-type Template = 'glass' | 'minimal' | 'vinyl' | 'story'
+type Template = 'glass' | 'minimal' | 'vinyl' | 'poster' | 'neon' | 'paper' | 'polaroid'
+type Ratio = 'wide' | 'square' | 'portrait' | 'story'
+type QuoteFont = 'sans' | 'serif' | 'mono'
+
+const TEMPLATES: { id: Template; label: string }[] = [
+  { id: 'glass', label: 'Стекло' },
+  { id: 'minimal', label: 'Минимал' },
+  { id: 'vinyl', label: 'Винил' },
+  { id: 'poster', label: 'Постер' },
+  { id: 'neon', label: 'Неон' },
+  { id: 'paper', label: 'Газета' },
+  { id: 'polaroid', label: 'Полароид' }
+]
+
+const RATIOS: { id: Ratio; label: string; w: number; h: number }[] = [
+  { id: 'wide', label: '3:2', w: 720, h: 480 },
+  { id: 'square', label: '1:1', w: 680, h: 680 },
+  { id: 'portrait', label: '4:5', w: 600, h: 750 },
+  { id: 'story', label: '9:16', w: 540, h: 960 }
+]
+
+const FONT_FAMILIES: Record<QuoteFont, string> = {
+  sans: '-apple-system, BlinkMacSystemFont, Inter, sans-serif',
+  serif: "'New York', Georgia, 'Times New Roman', serif",
+  mono: "'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace"
+}
 
 export default function QuoteCardDialog({
   open,
@@ -20,6 +45,8 @@ export default function QuoteCardDialog({
   onClose: () => void
 }): JSX.Element {
   const [template, setTemplate] = useState<Template>('glass')
+  const [ratio, setRatio] = useState<Ratio>('wide')
+  const [font, setFont] = useState<QuoteFont>('sans')
   const [picked, setPicked] = useState<number[]>([0])
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -31,57 +58,105 @@ export default function QuoteCardDialog({
   useEffect(() => {
     if (!open || !track || !canvasRef.current) return
     const canvas = canvasRef.current
-    const w = template === 'story' ? 540 : 720
-    const h = template === 'story' ? 960 : 480
+    const dim = RATIOS.find((r) => r.id === ratio) ?? RATIOS[0]
+    const w = dim.w
+    const h = dim.h
     canvas.width = w
     canvas.height = h
     const c = canvas.getContext('2d')
     if (!c) return
+    const family = FONT_FAMILIES[font]
+    const isLight = template === 'paper' || template === 'polaroid'
+    const fg = isLight ? '#141418' : '#ffffff'
+    const fgMuted = isLight ? 'rgba(20,20,24,0.62)' : 'rgba(255,255,255,0.64)'
 
     const draw = (img?: HTMLImageElement, rgb?: Rgb | null): void => {
       c.clearRect(0, 0, w, h)
       const [ar, ag, ab] = rgb ?? [168, 108, 255]
       const dark = (f: number): string =>
         `rgb(${Math.round(ar * f)}, ${Math.round(ag * f)}, ${Math.round(ab * f)})`
-      const grad = c.createLinearGradient(0, 0, w, h)
-      if (template === 'minimal') {
-        grad.addColorStop(0, dark(0.16))
-        grad.addColorStop(0.55, '#0e0e13')
-        grad.addColorStop(1, '#08080b')
-      } else if (template === 'vinyl') {
-        grad.addColorStop(0, dark(0.28))
-        grad.addColorStop(0.55, dark(0.12))
-        grad.addColorStop(1, '#07070a')
+
+      if (template === 'paper') {
+        c.fillStyle = '#f3efe6'
+        c.fillRect(0, 0, w, h)
+      } else if (template === 'polaroid') {
+        c.fillStyle = '#121216'
+        c.fillRect(0, 0, w, h)
+      } else if (template === 'poster') {
+        const g = c.createLinearGradient(0, 0, w, h)
+        g.addColorStop(0, `rgb(${ar}, ${ag}, ${ab})`)
+        g.addColorStop(1, dark(0.28))
+        c.fillStyle = g
+        c.fillRect(0, 0, w, h)
+      } else if (template === 'neon') {
+        c.fillStyle = '#06050c'
+        c.fillRect(0, 0, w, h)
+        const glow = c.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.45, w * 0.72)
+        glow.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.48)`)
+        glow.addColorStop(1, 'rgba(6,5,12,0)')
+        c.fillStyle = glow
+        c.fillRect(0, 0, w, h)
       } else {
-        grad.addColorStop(0, dark(0.42))
-        grad.addColorStop(0.55, dark(0.18))
-        grad.addColorStop(1, '#08080c')
+        const grad = c.createLinearGradient(0, 0, w, h)
+        if (template === 'minimal') {
+          grad.addColorStop(0, dark(0.16))
+          grad.addColorStop(0.55, '#0e0e13')
+          grad.addColorStop(1, '#08080b')
+        } else if (template === 'vinyl') {
+          grad.addColorStop(0, dark(0.28))
+          grad.addColorStop(0.55, dark(0.12))
+          grad.addColorStop(1, '#07070a')
+        } else {
+          grad.addColorStop(0, dark(0.42))
+          grad.addColorStop(0.55, dark(0.18))
+          grad.addColorStop(1, '#08080c')
+        }
+        c.fillStyle = grad
+        c.fillRect(0, 0, w, h)
       }
-      c.fillStyle = grad
-      c.fillRect(0, 0, w, h)
 
-      // Subtle adaptive radial bloom behind the cover/text
-      const bloom = c.createRadialGradient(w * 0.28, h * 0.3, 10, w * 0.28, h * 0.3, w * 0.72)
-      bloom.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${template === 'minimal' ? 0.14 : 0.26})`)
-      bloom.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`)
-      c.fillStyle = bloom
-      c.fillRect(0, 0, w, h)
+      if (!isLight && template !== 'neon') {
+        const bloom = c.createRadialGradient(w * 0.28, h * 0.3, 10, w * 0.28, h * 0.3, w * 0.72)
+        bloom.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${template === 'minimal' ? 0.14 : 0.26})`)
+        bloom.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`)
+        c.fillStyle = bloom
+        c.fillRect(0, 0, w, h)
+      }
 
-      const pad = template === 'story' ? 48 : 44
+      const pad = ratio === 'story' ? 48 : 40
       const cardX = pad
       const cardY = pad
       const cardW = w - pad * 2
       const cardH = h - pad * 2
 
-      c.fillStyle = template === 'glass' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.035)'
-      c.strokeStyle = `rgba(${Math.min(255, ar + 60)}, ${Math.min(255, ag + 60)}, ${Math.min(255, ab + 60)}, 0.22)`
-      c.lineWidth = 1.5
-      c.beginPath()
-      c.roundRect(cardX, cardY, cardW, cardH, 28)
-      c.fill()
-      c.stroke()
+      if (template === 'polaroid') {
+        c.fillStyle = '#faf8f4'
+        c.beginPath()
+        c.roundRect(cardX, cardY, cardW, cardH, 12)
+        c.fill()
+      } else if (template === 'paper') {
+        c.strokeStyle = 'rgba(20,20,24,0.22)'
+        c.lineWidth = 2
+        c.strokeRect(cardX, cardY, cardW, cardH)
+      } else if (template === 'neon') {
+        c.fillStyle = 'rgba(10,10,18,0.68)'
+        c.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.85)`
+        c.lineWidth = 2.5
+        c.beginPath()
+        c.roundRect(cardX, cardY, cardW, cardH, 24)
+        c.fill()
+        c.stroke()
+      } else {
+        c.fillStyle = template === 'glass' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.04)'
+        c.strokeStyle = `rgba(${Math.min(255, ar + 60)}, ${Math.min(255, ag + 60)}, ${Math.min(255, ab + 60)}, 0.24)`
+        c.lineWidth = 1.5
+        c.beginPath()
+        c.roundRect(cardX, cardY, cardW, cardH, 28)
+        c.fill()
+        c.stroke()
+      }
 
-      const artSize = template === 'story' ? 110 : 72
+      const artSize = ratio === 'story' ? 104 : 72
       if (template === 'vinyl') {
         const cx = cardX + cardW - 110
         const cy = h / 2
@@ -89,7 +164,6 @@ export default function QuoteCardDialog({
         c.beginPath()
         c.roundRect(cardX, cardY, cardW, cardH, 28)
         c.clip()
-
         const discGrad = c.createRadialGradient(cx - 28, cy - 28, 12, cx, cy, 108)
         discGrad.addColorStop(0, '#2a2635')
         discGrad.addColorStop(0.55, '#111016')
@@ -98,7 +172,6 @@ export default function QuoteCardDialog({
         c.beginPath()
         c.arc(cx, cy, 104, 0, Math.PI * 2)
         c.fill()
-
         c.strokeStyle = 'rgba(255,255,255,0.08)'
         c.lineWidth = 1
         for (const r of [88, 76, 64, 52]) {
@@ -106,11 +179,6 @@ export default function QuoteCardDialog({
           c.arc(cx, cy, r, 0, Math.PI * 2)
           c.stroke()
         }
-
-        c.fillStyle = 'rgba(255,255,255,0.14)'
-        c.beginPath()
-        c.arc(cx, cy, 34, 0, Math.PI * 2)
-        c.fill()
         if (img) {
           c.save()
           c.beginPath()
@@ -129,18 +197,18 @@ export default function QuoteCardDialog({
       if (img) {
         c.save()
         c.beginPath()
-        c.roundRect(cardX + 32, cardY + 32, artSize, artSize, 16)
+        c.roundRect(cardX + 32, cardY + 32, artSize, artSize, template === 'paper' ? 4 : 16)
         c.clip()
         c.drawImage(img, cardX + 32, cardY + 32, artSize, artSize)
         c.restore()
       }
 
       const textLeft = cardX + 32 + artSize + 18
-      c.fillStyle = '#ffffff'
-      c.font = `700 ${template === 'story' ? 28 : 22}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`
+      c.fillStyle = fg
+      c.font = `700 ${ratio === 'story' ? 28 : 22}px ${family}`
       c.fillText(track.title.slice(0, 32), textLeft, cardY + 32 + artSize * 0.44)
-      c.fillStyle = 'rgba(255,255,255,0.64)'
-      c.font = `500 ${template === 'story' ? 20 : 16}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`
+      c.fillStyle = fgMuted
+      c.font = `500 ${ratio === 'story' ? 20 : 16}px ${family}`
       c.fillText(artistNames(track).slice(0, 36), textLeft, cardY + 32 + artSize * 0.78)
 
       const quote = picked
@@ -148,12 +216,15 @@ export default function QuoteCardDialog({
         .map((i) => lines[i])
         .filter(Boolean)
         .join('\n')
-      const fontSize = template === 'story' ? 36 : 30
-      const lineHeight = template === 'story' ? 48 : 40
+      const fontSize = ratio === 'story' ? 36 : ratio === 'wide' ? 30 : 34
+      const lineHeight = Math.round(fontSize * 1.32)
       const maxTextWidth = template === 'vinyl' ? cardW - 260 : cardW - 64
-      const quoteLines = wrapText(c, quote || track.title, maxTextWidth, fontSize).slice(0, 6)
-      c.fillStyle = '#ffffff'
-      c.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`
+      const quoteLines = wrapText(c, quote || track.title, maxTextWidth, fontSize, family).slice(
+        0,
+        7
+      )
+      c.fillStyle = fg
+      c.font = `700 ${fontSize}px ${family}`
       const areaTop = cardY + 32 + artSize + 24
       const areaBottom = cardY + cardH - 48
       const blockH = quoteLines.length * lineHeight
@@ -162,9 +233,9 @@ export default function QuoteCardDialog({
         c.fillText(line, cardX + 32, startY + idx * lineHeight)
       })
 
-      c.fillStyle = 'rgba(255,255,255,0.48)'
-      c.font = '600 14px -apple-system, BlinkMacSystemFont, Inter, sans-serif'
-      c.fillText('trashee', cardX + 32, cardY + cardH - 26)
+      c.fillStyle = fgMuted
+      c.font = `600 14px ${family}`
+      c.fillText('trashee', cardX + 32, cardY + cardH - 24)
     }
 
     draw()
@@ -191,7 +262,7 @@ export default function QuoteCardDialog({
       }
     }
     return undefined
-  }, [open, track, template, picked, lines])
+  }, [open, track, template, ratio, font, picked, lines])
 
   const savePng = (): void => {
     const canvas = canvasRef.current
@@ -249,23 +320,39 @@ export default function QuoteCardDialog({
             exit={{ opacity: 0, scale: 0.96 }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="quote-head">
+            <div className="quote-head" style={{ flexWrap: 'wrap', gap: 10 }}>
               <strong>Карточка со строчкой</strong>
-              <div className="eq-presets">
-                {(['glass', 'minimal', 'vinyl', 'story'] as Template[]).map((t) => (
+              <div className="eq-presets" style={{ flexWrap: 'wrap' }}>
+                {TEMPLATES.map((t) => (
                   <button
-                    key={t}
+                    key={t.id}
                     type="button"
-                    className={`chip${template === t ? ' on' : ''}`}
-                    onClick={() => setTemplate(t)}
+                    className={`chip${template === t.id ? ' on' : ''}`}
+                    onClick={() => setTemplate(t.id)}
                   >
-                    {t === 'glass'
-                      ? 'Стекло'
-                      : t === 'minimal'
-                        ? 'Минимал'
-                        : t === 'vinyl'
-                          ? 'Винил'
-                          : 'Сторис'}
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div className="eq-presets" style={{ flexWrap: 'wrap' }}>
+                {RATIOS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className={`chip${ratio === r.id ? ' on' : ''}`}
+                    onClick={() => setRatio(r.id)}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+                {(['sans', 'serif', 'mono'] as QuoteFont[]).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`chip${font === f ? ' on' : ''}`}
+                    onClick={() => setFont(f)}
+                  >
+                    {f === 'sans' ? 'Sans' : f === 'serif' ? 'Serif' : 'Mono'}
                   </button>
                 ))}
               </div>
@@ -308,9 +395,10 @@ function wrapText(
   c: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
-  fontSize: number
+  fontSize: number,
+  family: string
 ): string[] {
-  c.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`
+  c.font = `700 ${fontSize}px ${family}`
   const out: string[] = []
   for (const para of text.split('\n')) {
     const words = para.split(' ')

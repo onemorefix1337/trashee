@@ -8,8 +8,36 @@ export type GlassStyle = 'soft' | 'crystal' | 'solid'
 export type AmbientTheme = 'stage' | 'vinyl' | 'cassette' | 'clock'
 export type SidebarDock = 'left' | 'right' | 'top' | 'bottom'
 export type SidebarNavId = 'player' | 'search' | 'library' | 'stats'
+export type AccentMode = 'cover' | 'fixed' | 'duotone'
+export type BgMode = 'ambient' | 'oled' | 'blur' | 'liquid' | 'custom'
+export type UiRadius = 'sharp' | 'rounded' | 'pill'
+export type UiFont = 'system' | 'inter' | 'mono' | 'serif'
+export type ListDensity = 'compact' | 'normal' | 'comfortable'
+export type CoverAnim = 'static' | 'vinyl' | 'bass' | 'tilt'
+export type LyricsSize = 'sm' | 'md' | 'lg'
+export type LyricsAlign = 'left' | 'center'
+export type LyricsStyle = 'karaoke' | 'glow' | 'blur'
+export type PlayerActionId = 'like' | 'playlist' | 'dislike' | 'similar' | 'sleep' | 'devices'
+export type UiSoundPack = 'glass' | 'vinyl' | 'cassette' | 'mech'
+export type DoubleClickTrackAction = 'play' | 'queue' | 'like' | 'similar'
+export type DoubleClickCoverAction = 'ambient' | 'toggle' | 'lyrics' | 'quote'
+export type AppIconTheme = 'default' | 'oled' | 'gradient' | 'neon' | 'vinyl' | 'retro'
+
+export interface AudioDeviceProfile {
+  label: string
+  eqPreset: string
+  eqGains: number[]
+}
 
 export const SIDEBAR_NAV_IDS: SidebarNavId[] = ['player', 'search', 'library', 'stats']
+export const PLAYER_ACTION_IDS: PlayerActionId[] = [
+  'like',
+  'playlist',
+  'dislike',
+  'similar',
+  'sleep',
+  'devices'
+]
 
 export interface Settings {
   quality: Quality
@@ -63,6 +91,34 @@ export interface Settings {
   whisperLanguage: WhisperLanguage
   /** Automatically run local Whisper when online sources have no synced lyrics. */
   whisperAuto: boolean
+  /** Advanced customization */
+  accentMode: AccentMode
+  fixedAccent: string
+  bgMode: BgMode
+  bgCustomUrl: string
+  glassOpacity: number
+  glassBlurPx: number
+  uiRadius: UiRadius
+  glassBorder: number
+  uiFont: UiFont
+  listDensity: ListDensity
+  coverAnim: CoverAnim
+  lyricsSize: LyricsSize
+  lyricsAlign: LyricsAlign
+  lyricsStyle: LyricsStyle
+  lyricsOffsets: Record<string, number>
+  playerHiddenActions: PlayerActionId[]
+  uiSoundPack: UiSoundPack
+  customStartupSound: string
+  doubleClickTrackAction: DoubleClickTrackAction
+  doubleClickCoverAction: DoubleClickCoverAction
+  appIconTheme: AppIconTheme
+  notchHoverDelayMs: number
+  notchShowArt: boolean
+  notchShowSpectrum: boolean
+  notchShowTimer: boolean
+  notchShowLike: boolean
+  audioDeviceProfiles: Record<string, AudioDeviceProfile>
 }
 
 export const EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
@@ -116,7 +172,34 @@ export const DEFAULT_SETTINGS: Settings = {
   waveLanguage: 'any',
   whisperTier: 'balanced',
   whisperLanguage: 'auto',
-  whisperAuto: false
+  whisperAuto: false,
+  accentMode: 'cover',
+  fixedAccent: '#c084fc',
+  bgMode: 'ambient',
+  bgCustomUrl: '',
+  glassOpacity: 0.72,
+  glassBlurPx: 24,
+  uiRadius: 'rounded',
+  glassBorder: 1,
+  uiFont: 'system',
+  listDensity: 'normal',
+  coverAnim: 'tilt',
+  lyricsSize: 'md',
+  lyricsAlign: 'left',
+  lyricsStyle: 'karaoke',
+  lyricsOffsets: {},
+  playerHiddenActions: [],
+  uiSoundPack: 'glass',
+  customStartupSound: '',
+  doubleClickTrackAction: 'play',
+  doubleClickCoverAction: 'ambient',
+  appIconTheme: 'default',
+  notchHoverDelayMs: 120,
+  notchShowArt: true,
+  notchShowSpectrum: true,
+  notchShowTimer: false,
+  notchShowLike: true,
+  audioDeviceProfiles: {}
 }
 
 /** Whether closing the window keeps the player in the tray: the user's choice, else on everywhere but Linux, where a tray icon is not guaranteed. */
@@ -134,9 +217,26 @@ const SIDEBAR_DOCKS: SidebarDock[] = ['left', 'right', 'top', 'bottom']
 const SOUNDSCAPES = ['off', 'pad', 'rain', 'vinyl', 'cassette'] as const
 const WHISPER_TIERS: WhisperTier[] = ['lite', 'balanced', 'ultra']
 const WHISPER_LANGS: WhisperLanguage[] = ['auto', 'ru', 'en']
+const ACCENT_MODES: AccentMode[] = ['cover', 'fixed', 'duotone']
+const BG_MODES: BgMode[] = ['ambient', 'oled', 'blur', 'liquid', 'custom']
+const UI_RADII: UiRadius[] = ['sharp', 'rounded', 'pill']
+const UI_FONTS: UiFont[] = ['system', 'inter', 'mono', 'serif']
+const LIST_DENSITIES: ListDensity[] = ['compact', 'normal', 'comfortable']
+const COVER_ANIMS: CoverAnim[] = ['static', 'vinyl', 'bass', 'tilt']
+const LYRICS_SIZES: LyricsSize[] = ['sm', 'md', 'lg']
+const LYRICS_ALIGNS: LyricsAlign[] = ['left', 'center']
+const LYRICS_STYLES: LyricsStyle[] = ['karaoke', 'glow', 'blur']
+const UI_SOUND_PACKS: UiSoundPack[] = ['glass', 'vinyl', 'cassette', 'mech']
+const DBL_TRACK_ACTIONS: DoubleClickTrackAction[] = ['play', 'queue', 'like', 'similar']
+const DBL_COVER_ACTIONS: DoubleClickCoverAction[] = ['ambient', 'toggle', 'lyrics', 'quote']
+const ICON_THEMES: AppIconTheme[] = ['default', 'oled', 'gradient', 'neon', 'vinyl', 'retro']
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
+
+const pickEnum = <T extends string>(list: T[], val: unknown, fallback: T): T =>
+  list.includes(val as T) ? (val as T) : fallback
 
 /** Takes whatever was stored (possibly from an older version, possibly damaged) and returns valid settings. */
 export function sanitizeSettings(raw: unknown): Settings {
@@ -242,6 +342,103 @@ export function sanitizeSettings(raw: unknown): Settings {
     whisperLanguage: WHISPER_LANGS.includes(input.whisperLanguage as WhisperLanguage)
       ? (input.whisperLanguage as WhisperLanguage)
       : DEFAULT_SETTINGS.whisperLanguage,
-    whisperAuto: bool('whisperAuto', DEFAULT_SETTINGS.whisperAuto)
+    whisperAuto: bool('whisperAuto', DEFAULT_SETTINGS.whisperAuto),
+    accentMode: pickEnum(ACCENT_MODES, input.accentMode, DEFAULT_SETTINGS.accentMode),
+    fixedAccent:
+      typeof input.fixedAccent === 'string' && HEX_COLOR.test(input.fixedAccent.trim())
+        ? input.fixedAccent.trim().toLowerCase()
+        : DEFAULT_SETTINGS.fixedAccent,
+    bgMode: pickEnum(BG_MODES, input.bgMode, DEFAULT_SETTINGS.bgMode),
+    bgCustomUrl:
+      typeof input.bgCustomUrl === 'string' && input.bgCustomUrl.length <= 2_500_000
+        ? input.bgCustomUrl
+        : DEFAULT_SETTINGS.bgCustomUrl,
+    glassOpacity:
+      typeof input.glassOpacity === 'number' && Number.isFinite(input.glassOpacity)
+        ? clamp(Math.round(input.glassOpacity * 100) / 100, 0.2, 1)
+        : DEFAULT_SETTINGS.glassOpacity,
+    glassBlurPx:
+      typeof input.glassBlurPx === 'number' && Number.isFinite(input.glassBlurPx)
+        ? clamp(Math.round(input.glassBlurPx), 0, 40)
+        : DEFAULT_SETTINGS.glassBlurPx,
+    uiRadius: pickEnum(UI_RADII, input.uiRadius, DEFAULT_SETTINGS.uiRadius),
+    glassBorder:
+      typeof input.glassBorder === 'number' && Number.isFinite(input.glassBorder)
+        ? clamp(Math.round(input.glassBorder * 10) / 10, 0, 2)
+        : DEFAULT_SETTINGS.glassBorder,
+    uiFont: pickEnum(UI_FONTS, input.uiFont, DEFAULT_SETTINGS.uiFont),
+    listDensity: pickEnum(LIST_DENSITIES, input.listDensity, DEFAULT_SETTINGS.listDensity),
+    coverAnim: pickEnum(COVER_ANIMS, input.coverAnim, DEFAULT_SETTINGS.coverAnim),
+    lyricsSize: pickEnum(LYRICS_SIZES, input.lyricsSize, DEFAULT_SETTINGS.lyricsSize),
+    lyricsAlign: pickEnum(LYRICS_ALIGNS, input.lyricsAlign, DEFAULT_SETTINGS.lyricsAlign),
+    lyricsStyle: pickEnum(LYRICS_STYLES, input.lyricsStyle, DEFAULT_SETTINGS.lyricsStyle),
+    lyricsOffsets: (() => {
+      const out: Record<string, number> = {}
+      if (input.lyricsOffsets && typeof input.lyricsOffsets === 'object') {
+        const entries = Object.entries(input.lyricsOffsets as Record<string, unknown>).slice(-200)
+        for (const [k, v] of entries) {
+          if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) > 0.001) {
+            out[k] = clamp(Math.round(v * 10) / 10, -10, 10)
+          }
+        }
+      }
+      return out
+    })(),
+    playerHiddenActions: Array.isArray(input.playerHiddenActions)
+      ? [
+          ...new Set(
+            input.playerHiddenActions.filter((x): x is PlayerActionId =>
+              PLAYER_ACTION_IDS.includes(x as PlayerActionId)
+            )
+          )
+        ]
+      : DEFAULT_SETTINGS.playerHiddenActions,
+    uiSoundPack: pickEnum(UI_SOUND_PACKS, input.uiSoundPack, DEFAULT_SETTINGS.uiSoundPack),
+    customStartupSound:
+      typeof input.customStartupSound === 'string' && input.customStartupSound.length <= 2_500_000
+        ? input.customStartupSound
+        : DEFAULT_SETTINGS.customStartupSound,
+    doubleClickTrackAction: pickEnum(
+      DBL_TRACK_ACTIONS,
+      input.doubleClickTrackAction,
+      DEFAULT_SETTINGS.doubleClickTrackAction
+    ),
+    doubleClickCoverAction: pickEnum(
+      DBL_COVER_ACTIONS,
+      input.doubleClickCoverAction,
+      DEFAULT_SETTINGS.doubleClickCoverAction
+    ),
+    appIconTheme: pickEnum(ICON_THEMES, input.appIconTheme, DEFAULT_SETTINGS.appIconTheme),
+    notchHoverDelayMs:
+      typeof input.notchHoverDelayMs === 'number' && Number.isFinite(input.notchHoverDelayMs)
+        ? clamp(Math.round(input.notchHoverDelayMs), 0, 800)
+        : DEFAULT_SETTINGS.notchHoverDelayMs,
+    notchShowArt: bool('notchShowArt', DEFAULT_SETTINGS.notchShowArt),
+    notchShowSpectrum: bool('notchShowSpectrum', DEFAULT_SETTINGS.notchShowSpectrum),
+    notchShowTimer: bool('notchShowTimer', DEFAULT_SETTINGS.notchShowTimer),
+    notchShowLike: bool('notchShowLike', DEFAULT_SETTINGS.notchShowLike),
+    audioDeviceProfiles: (() => {
+      const out: Record<string, AudioDeviceProfile> = {}
+      if (input.audioDeviceProfiles && typeof input.audioDeviceProfiles === 'object') {
+        for (const [key, val] of Object.entries(
+          input.audioDeviceProfiles as Record<string, unknown>
+        ).slice(0, 20)) {
+          if (!val || typeof val !== 'object') continue
+          const obj = val as Record<string, unknown>
+          const rawGains = Array.isArray(obj.eqGains) ? obj.eqGains : []
+          if (
+            rawGains.length === EQ_BANDS.length &&
+            rawGains.every((n) => typeof n === 'number' && Number.isFinite(n))
+          ) {
+            out[key] = {
+              label: typeof obj.label === 'string' ? obj.label.slice(0, 48) : key,
+              eqPreset: typeof obj.eqPreset === 'string' ? obj.eqPreset : 'custom',
+              eqGains: (rawGains as number[]).map((g) => clamp(g, -EQ_LIMIT_DB, EQ_LIMIT_DB))
+            }
+          }
+        }
+      }
+      return out
+    })()
   }
 }

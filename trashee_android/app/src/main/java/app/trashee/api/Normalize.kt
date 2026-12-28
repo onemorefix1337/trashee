@@ -3,6 +3,7 @@ package app.trashee.api
 import app.trashee.data.Album
 import app.trashee.data.AlbumInfo
 import app.trashee.data.Artist
+import app.trashee.data.ArtistInfo
 import app.trashee.data.CollectionRef
 import app.trashee.data.Pin
 import app.trashee.data.PinType
@@ -97,6 +98,18 @@ fun normalizePin(raw: JsonElement?): Pin? {
 
 fun normalizeArtists(raw: JsonElement?): List<Artist> =
     raw["artists"].list().mapNotNull { a -> a["id"].long()?.let { Artist(it, a["name"].str().orEmpty()) } }
+
+fun normalizeArtistInfo(raw: JsonElement?): ArtistInfo? {
+    val id = raw["id"].long() ?: return null
+    val name = raw["name"].str()?.trim().orEmpty()
+    if (name.isEmpty()) return null
+    return ArtistInfo(
+        id = id,
+        name = name,
+        coverUri = coverOf(raw),
+        trackCount = raw["counts"]["tracks"].int(),
+    )
+}
 
 /** Releases of an artist; the year may only be inside the release date. */
 fun normalizeAlbumInfo(raw: JsonElement?): AlbumInfo? {
