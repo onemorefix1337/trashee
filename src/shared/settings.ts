@@ -22,6 +22,8 @@ export type UiSoundPack = 'glass' | 'vinyl' | 'cassette' | 'mech'
 export type DoubleClickTrackAction = 'play' | 'queue' | 'like' | 'similar'
 export type DoubleClickCoverAction = 'ambient' | 'toggle' | 'lyrics' | 'quote'
 export type AppIconTheme = 'default' | 'oled' | 'gradient' | 'neon' | 'vinyl' | 'retro'
+export type WeatherMode = 'auto' | 'off' | 'snow' | 'rain' | 'storm' | 'fog' | 'stars'
+export type WeatherGeoConsent = 'pending' | 'granted' | 'denied'
 
 export interface AudioDeviceProfile {
   label: string
@@ -119,6 +121,14 @@ export interface Settings {
   notchShowTimer: boolean
   notchShowLike: boolean
   audioDeviceProfiles: Record<string, AudioDeviceProfile>
+  /** Weather atmosphere overlay (defaults to 'auto' — live weather when geo consent is granted). */
+  weatherMode: WeatherMode
+  /** Whether the user allowed geolocation lookup for live weather. */
+  weatherGeoConsent: WeatherGeoConsent
+  /** Optional manual city override for Open-Meteo geocoding. */
+  weatherCity: string
+  /** Festive New Year theme: warm gold/ruby garland and gentle winter snowfall. */
+  newYearTheme: boolean
 }
 
 export const EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
@@ -199,7 +209,11 @@ export const DEFAULT_SETTINGS: Settings = {
   notchShowSpectrum: true,
   notchShowTimer: false,
   notchShowLike: true,
-  audioDeviceProfiles: {}
+  audioDeviceProfiles: {},
+  weatherMode: 'auto',
+  weatherGeoConsent: 'pending',
+  weatherCity: '',
+  newYearTheme: false
 }
 
 /** Whether closing the window keeps the player in the tray: the user's choice, else on everywhere but Linux, where a tray icon is not guaranteed. */
@@ -230,6 +244,8 @@ const UI_SOUND_PACKS: UiSoundPack[] = ['glass', 'vinyl', 'cassette', 'mech']
 const DBL_TRACK_ACTIONS: DoubleClickTrackAction[] = ['play', 'queue', 'like', 'similar']
 const DBL_COVER_ACTIONS: DoubleClickCoverAction[] = ['ambient', 'toggle', 'lyrics', 'quote']
 const ICON_THEMES: AppIconTheme[] = ['default', 'oled', 'gradient', 'neon', 'vinyl', 'retro']
+const WEATHER_MODES: WeatherMode[] = ['auto', 'off', 'snow', 'rain', 'storm', 'fog', 'stars']
+const WEATHER_CONSENTS: WeatherGeoConsent[] = ['pending', 'granted', 'denied']
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -439,6 +455,15 @@ export function sanitizeSettings(raw: unknown): Settings {
         }
       }
       return out
-    })()
+    })(),
+    weatherMode: pickEnum(WEATHER_MODES, input.weatherMode, DEFAULT_SETTINGS.weatherMode),
+    weatherGeoConsent: pickEnum(
+      WEATHER_CONSENTS,
+      input.weatherGeoConsent,
+      DEFAULT_SETTINGS.weatherGeoConsent
+    ),
+    weatherCity:
+      typeof input.weatherCity === 'string' ? input.weatherCity.trim().slice(0, 100) : '',
+    newYearTheme: bool('newYearTheme', DEFAULT_SETTINGS.newYearTheme)
   }
 }

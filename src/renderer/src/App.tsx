@@ -60,6 +60,8 @@ import { connectUpdates, useAppInfo } from './store/update'
 import Ambient from './components/Ambient'
 import BackButton from './components/BackButton'
 import BootSplash from './components/BootSplash'
+import WeatherConsentDialog from './components/WeatherConsentDialog'
+import WeatherOverlay from './components/WeatherOverlay'
 import FallbackStatusPill from './components/FallbackStatusPill'
 import { MonitorScreenIcon } from './components/Icons'
 import MiniBar from './components/MiniBar'
@@ -424,6 +426,8 @@ export default function App(): JSX.Element {
   const shellRef = useRef<HTMLDivElement>(null)
   const frameControls = useAnimationControls()
   const richBlur = useRichBlur()
+  const weatherMode = useSettings((s) => s.weatherMode)
+  const weatherGeoConsent = useSettings((s) => s.weatherGeoConsent)
   const actionStartRef = useRef(0)
   const minimizeDoneRef = useRef(false)
   const windowActionRef = useRef<'idle' | WindowTransitionMode>('idle')
@@ -855,6 +859,7 @@ export default function App(): JSX.Element {
 
         <div className="main-panel">
           <Ambient />
+          <WeatherOverlay />
           <div className="titlebar" data-tauri-drag-region>
             <BackButton />
             {isTauri && (
@@ -1017,6 +1022,16 @@ export default function App(): JSX.Element {
               <UpdateDialog currentVersion={appInfo?.version ?? ''} />
               <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
             </Suspense>
+            <WeatherConsentDialog
+              open={
+                Boolean(account) &&
+                !offline &&
+                uiMode !== 'hud' &&
+                !showBootSplash &&
+                weatherMode === 'auto' &&
+                weatherGeoConsent === 'pending'
+              }
+            />
           </div>
           <AnimatePresence>{showBootSplash && <BootSplash />}</AnimatePresence>
         </div>

@@ -32,7 +32,9 @@ export const LAYOUT_KEYS = [
   'notchShowArt',
   'notchShowSpectrum',
   'notchShowTimer',
-  'notchShowLike'
+  'notchShowLike',
+  'weatherMode',
+  'newYearTheme'
 ] as const
 
 export type LayoutPresetPatch = Partial<Pick<Settings, (typeof LAYOUT_KEYS)[number]>>
@@ -45,6 +47,24 @@ export interface LayoutPreset {
 }
 
 export const BUILTIN_LAYOUT_PRESETS: LayoutPreset[] = [
+  {
+    id: 'newyear',
+    label: 'Новый год',
+    description: 'Тёплая гирлянда, снегопад, хвойно-золотое настроение.',
+    patch: {
+      bgMode: 'ambient',
+      accentMode: 'fixed',
+      fixedAccent: '#f5b963',
+      glassStyle: 'crystal',
+      glassOpacity: 0.72,
+      glassBlurPx: 26,
+      glassBorder: 1,
+      uiRadius: 'rounded',
+      coverAnim: 'tilt',
+      newYearTheme: true,
+      weatherMode: 'snow'
+    }
+  },
   {
     id: 'minimal',
     label: 'Минимализм',

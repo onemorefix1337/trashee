@@ -23,7 +23,8 @@ pub fn harden_webview(win: &WebviewWindow) {
 }
 
 pub fn show_or_recreate_main_window(app: &AppHandle) {
-    let skip_splash = INITIAL_SPLASH_SHOWN.swap(true, Ordering::SeqCst);
+    let skip_splash = INITIAL_SPLASH_SHOWN.swap(true, Ordering::SeqCst)
+        || crate::update_overlay::has_just_updated_marker();
 
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         crate::hud::set_opened_from_main(false);

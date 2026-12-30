@@ -19,8 +19,10 @@ import type {
   PlayerActionId,
   UiFont,
   UiRadius,
-  UiSoundPack
+  UiSoundPack,
+  WeatherMode
 } from '../../../shared/settings'
+import { clearWeatherCache, readCachedWeather } from '../lib/weather'
 import { playUiSound } from '../lib/ui-sounds'
 import { getSettings, updateSettings, useSettings } from '../store/settings'
 import { showToast } from '../store/toast'
@@ -506,6 +508,69 @@ export default function CustomizationSection(): JSX.Element {
             checked={s.notchShowLike}
             onChange={(v) => updateSettings({ notchShowLike: v })}
           />
+        </Row>
+
+        <Row title="Новогодняя тема" hint="Тёплая гирлянда сверху и мягкий снегопад поверх фона.">
+          <Switch
+            label="Новогодняя тема"
+            checked={s.newYearTheme}
+            onChange={(v) => updateSettings({ newYearTheme: v })}
+          />
+        </Row>
+
+        <Row
+          title="Погодные эффекты"
+          hint={(() => {
+            const cached = readCachedWeather()
+            if (s.weatherMode === 'auto' && cached) {
+              return `Сейчас: ${cached.city} · ${cached.tempC > 0 ? `+${cached.tempC}` : cached.tempC}°C · ${cached.label}`
+            }
+            if (s.weatherMode === 'auto' && s.weatherGeoConsent === 'denied') {
+              return 'Геолокация отключена — укажи город вручную или выбери эффект.'
+            }
+            return 'Подстраивает атмосферу под погоду (Open-Meteo, без ключей).'
+          })()}
+          stacked
+        >
+          <Segmented<WeatherMode>
+            label="Погодные эффекты"
+            options={[
+              { value: 'auto', label: 'Погода' },
+              { value: 'snow', label: 'Снег' },
+              { value: 'rain', label: 'Дождь' },
+              { value: 'storm', label: 'Гроза' },
+              { value: 'fog', label: 'Туман' },
+              { value: 'stars', label: 'Звёзды' },
+              { value: 'off', label: 'Выкл' }
+            ]}
+            value={s.weatherMode}
+            onChange={(v) => updateSettings({ weatherMode: v })}
+          />
+        </Row>
+
+        <Row title="Город для погоды" hint="Оставь пустым для автоопределения по IP.">
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              type="text"
+              className="settings-text-input"
+              placeholder="Авто по IP"
+              value={s.weatherCity}
+              onChange={(e) => {
+                clearWeatherCache()
+                updateSettings({ weatherCity: e.target.value })
+              }}
+              style={{ width: 160 }}
+            />
+            {s.weatherGeoConsent !== 'pending' && (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => updateSettings({ weatherGeoConsent: 'pending' })}
+              >
+                Спросить снова
+              </button>
+            )}
+          </div>
         </Row>
       </div>
     </motion.section>

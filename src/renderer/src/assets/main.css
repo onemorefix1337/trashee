@@ -3797,3 +3797,121 @@ textarea {
 :root[data-ui-radius='pill'] .artist-chip {
   border-radius: 24px;
 }
+
+/* Weather effects & New Year garland */
+.weather-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ny-garland {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 30px;
+  pointer-events: none;
+  z-index: 6;
+  overflow: hidden;
+}
+
+.ny-garland-wire {
+  width: 100%;
+  height: 30px;
+  display: block;
+}
+
+.ny-garland-bulbs {
+  position: absolute;
+  inset: 0;
+}
+
+.ny-bulb {
+  position: absolute;
+  width: 6px;
+  height: 8px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  opacity: 0.85;
+  animation: ny-twinkle 2.8s ease-in-out infinite;
+}
+
+@keyframes ny-twinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(-50%) scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.12);
+  }
+}
+
+.weather-consent-modal {
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.weather-consent-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.weather-consent-icon {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: rgb(var(--accent) / 0.16);
+  color: rgb(var(--accent));
+}
+
+.weather-consent-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.weather-consent-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--accent));
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.weather-consent-link:hover {
+  text-decoration: underline;
+}
+
+.weather-consent-city {
+  display: flex;
+}
+
+.settings-text-input {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+}
+
+.settings-text-input:focus {
+  border-color: rgb(var(--accent) / 0.7);
+}

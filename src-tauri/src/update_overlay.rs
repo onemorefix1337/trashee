@@ -113,6 +113,17 @@ pub fn mark_just_updated_for_exit(fallback_version: &str, resume_playback: bool,
     }
 }
 
+pub fn has_just_updated_marker() -> bool {
+    let Ok(raw) = fs::read_to_string(just_updated_file()) else {
+        return false;
+    };
+    let Ok(marker) = serde_json::from_str::<JustUpdatedMarker>(&raw) else {
+        return false;
+    };
+    let age_ms = now_ms().saturating_sub(marker.ts_ms);
+    age_ms <= 5 * 60 * 1000 && !marker.version.is_empty()
+}
+
 pub fn consume_just_updated() -> Option<JustUpdatedMarker> {
     let path = just_updated_file();
     let raw = fs::read_to_string(&path).ok()?;

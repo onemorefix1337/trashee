@@ -92,7 +92,11 @@ test('valid settings survive a round trip', () => {
         eqPreset: 'bass',
         eqGains: EQ_PRESETS[1].gains
       }
-    }
+    },
+    weatherMode: 'snow',
+    weatherGeoConsent: 'granted',
+    weatherCity: 'Москва',
+    newYearTheme: true
   }
   assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(saved))), saved)
 })

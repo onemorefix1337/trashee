@@ -32,7 +32,7 @@ test('layout share code round-trips cleanly', () => {
 })
 
 test('builtin layout presets are all valid', () => {
-  assert.equal(BUILTIN_LAYOUT_PRESETS.length, 4)
+  assert.equal(BUILTIN_LAYOUT_PRESETS.length, 5)
   for (const p of BUILTIN_LAYOUT_PRESETS) {
     assert.ok(p.id && p.label && Object.keys(p.patch).length > 3)
   }
