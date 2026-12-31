@@ -46,7 +46,7 @@ function GarlandBar(): JSX.Element {
                 left: `${t * 100}%`,
                 top: `${4 + arch}px`,
                 backgroundColor: color,
-                boxShadow: `0 0 8px ${color}, 0 0 18px ${color}88`,
+                boxShadow: `0 0 7px ${color}`,
                 animationDelay: `${(i * 0.27) % 2.8}s`
               }}
             />
@@ -178,12 +178,13 @@ export default function WeatherOverlay(): JSX.Element {
     }
 
     const resize = (): void => {
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1)
-      width = window.innerWidth
-      height = window.innerHeight
-      canvas.width = Math.round(width * dpr)
-      canvas.height = Math.round(height * dpr)
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const parent = canvas.parentElement
+      width = parent ? parent.clientWidth : window.innerWidth
+      height = parent ? parent.clientHeight : window.innerHeight
+      // Soft atmospheric particles look identical at 1x DPR and save 2.25x fill-rate on Retina
+      canvas.width = Math.max(1, Math.round(width))
+      canvas.height = Math.max(1, Math.round(height))
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
       buildParticles()
     }
     resize()
@@ -195,7 +196,10 @@ export default function WeatherOverlay(): JSX.Element {
         lastTime = now
         return
       }
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
+      // Cap atmospheric canvas to ~30fps — stays silky while halving main-thread work during scroll
+      const elapsed = now - lastTime
+      if (elapsed < 32) return
+      const dt = Math.min(0.06, Math.max(0.001, elapsed / 1000))
       lastTime = now
       ctx.clearRect(0, 0, width, height)
 

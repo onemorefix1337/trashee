@@ -777,8 +777,12 @@ input:focus-visible {
   grid-area: content;
   position: relative;
   z-index: 2;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 8px 32px 32px;
+  transform: translateZ(0);
+  will-change: scroll-position;
+  contain: layout style;
 }
 .content::-webkit-scrollbar {
   width: 10px;
@@ -1573,6 +1577,7 @@ input:focus-visible {
 .track-list {
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
 }
 .row {
   display: grid;
@@ -1584,6 +1589,9 @@ input:focus-visible {
   border-radius: 12px;
   cursor: pointer;
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+  contain: layout style;
   transition:
     background 0.18s,
     box-shadow 0.25s;
@@ -3800,12 +3808,14 @@ textarea {
 
 /* Weather effects & New Year garland */
 .weather-canvas {
-  position: fixed;
+  position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
   z-index: 1;
+  transform: translateZ(0);
+  contain: strict;
 }
 
 .ny-garland {
@@ -3817,6 +3827,8 @@ textarea {
   pointer-events: none;
   z-index: 6;
   overflow: hidden;
+  transform: translateZ(0);
+  contain: strict;
 }
 
 .ny-garland-wire {
@@ -3837,18 +3849,17 @@ textarea {
   border-radius: 999px;
   transform: translateX(-50%);
   opacity: 0.85;
-  animation: ny-twinkle 2.8s ease-in-out infinite;
+  will-change: opacity;
+  animation: ny-twinkle 3s ease-in-out infinite;
 }
 
 @keyframes ny-twinkle {
   0%,
   100% {
-    opacity: 0.55;
-    transform: translateX(-50%) scale(0.9);
+    opacity: 0.5;
   }
   50% {
     opacity: 1;
-    transform: translateX(-50%) scale(1.12);
   }
 }
 
