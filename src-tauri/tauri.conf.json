@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "trashee",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "identifier": "app.trashee",
   "build": {
     "beforeDevCommand": "npx vite --config vite.tauri.config.ts",
@@ -11,28 +11,7 @@
   },
   "app": {
     "macOSPrivateApi": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "trashee",
-        "width": 1160,
-        "height": 760,
-        "minWidth": 820,
-        "minHeight": 580,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "visible": false,
-        "zoomHotkeysEnabled": false,
-        "browserExtensionsEnabled": false,
-        "browserAcceleratorKeys": false,
-        "allowLinkPreview": false,
-        "generalAutofillEnabled": false,
-        "devtools": false,
-        "dragDropEnabled": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: trashee-media: http://trashee-media.localhost https://trashee-media.localhost https://avatars.yandex.net; media-src 'self' trashee-media: http://trashee-media.localhost https://trashee-media.localhost; connect-src 'self' ipc: http://ipc.localhost blob: data: trashee-media: http://trashee-media.localhost https://trashee-media.localhost"
     }
