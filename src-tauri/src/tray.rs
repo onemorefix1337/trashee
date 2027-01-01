@@ -23,8 +23,8 @@ pub fn harden_webview(win: &WebviewWindow) {
 }
 
 pub fn show_or_recreate_main_window(app: &AppHandle) {
-    let skip_splash = INITIAL_SPLASH_SHOWN.swap(true, Ordering::SeqCst)
-        || crate::update_overlay::has_just_updated_marker();
+    let just_updated = crate::update_overlay::has_just_updated_marker();
+    let skip_splash = INITIAL_SPLASH_SHOWN.swap(true, Ordering::SeqCst) || just_updated;
 
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         crate::hud::set_opened_from_main(false);
@@ -58,7 +58,7 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
     .transparent(true)
     .shadow(false)
     .resizable(true)
-    .visible(true)
+    .visible(!just_updated)
     .browser_accelerator_keys(false)
     .zoom_hotkeys_enabled(false)
     .disable_drag_drop_handler();
@@ -68,7 +68,9 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
 
     if let Ok(win) = builder.build() {
         harden_webview(&win);
-        let _ = win.set_focus();
+        if !just_updated {
+            let _ = win.set_focus();
+        }
     }
 }
 
