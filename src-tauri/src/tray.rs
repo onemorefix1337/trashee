@@ -67,6 +67,15 @@ pub fn show_or_recreate_main_window(app: &AppHandle) {
     let builder = builder.allow_link_preview(false);
 
     if let Ok(win) = builder.build() {
+        #[cfg(target_os = "windows")]
+        {
+            let w = win.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                harden_webview(&w);
+            });
+        }
+        #[cfg(not(target_os = "windows"))]
         harden_webview(&win);
         if !just_updated {
             let _ = win.set_focus();

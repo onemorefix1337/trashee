@@ -2488,7 +2488,16 @@ pub fn run() {
                 _ => {}
             })?;
 
-            // Show initial window
+            // Show initial window. On Windows, creating a WebviewWindow synchronously inside setup()
+            // can deadlock WebView2 controller initialization ("Not Responding"); spawn it off setup().
+            #[cfg(target_os = "windows")]
+            {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    tray::show_or_recreate_main_window(&h);
+                });
+            }
+            #[cfg(not(target_os = "windows"))]
             tray::show_or_recreate_main_window(&handle);
 
             // Auto-check and silently apply updates shortly after startup and periodically thereafter
