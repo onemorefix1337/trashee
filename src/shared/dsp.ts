@@ -6,6 +6,7 @@ export interface DspSettings {
   pan: number
   limiterEnabled: boolean
   normalizeEnabled: boolean
+  normalizeVolume: boolean
   bassEnabled: boolean
   bassMode: BassMode
   bassGainDb: number
@@ -32,6 +33,7 @@ export const DEFAULT_DSP: DspSettings = {
   pan: 0,
   limiterEnabled: true,
   normalizeEnabled: false,
+  normalizeVolume: false,
   bassEnabled: false,
   bassMode: 'natural',
   bassGainDb: 4,
@@ -204,6 +206,7 @@ export function sanitizeDsp(raw: unknown): DspSettings {
     pan: num('pan', DEFAULT_DSP.pan, -1, 1),
     limiterEnabled: bool('limiterEnabled', DEFAULT_DSP.limiterEnabled),
     normalizeEnabled: bool('normalizeEnabled', DEFAULT_DSP.normalizeEnabled),
+    normalizeVolume: bool('normalizeVolume', DEFAULT_DSP.normalizeVolume),
     bassEnabled: bool('bassEnabled', DEFAULT_DSP.bassEnabled),
     bassMode:
       mode === 'natural' || mode === 'pure_sub' || mode === 'subwoofer'

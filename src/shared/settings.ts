@@ -129,6 +129,12 @@ export interface Settings {
   weatherCity: string
   /** Festive New Year theme: warm gold/ruby garland and gentle winter snowfall. */
   newYearTheme: boolean
+  /** Play Yandex backgroundVideoUri behind Ambient when available and motion is enabled. */
+  videoCovers: boolean
+  /** Subtle time-of-day backdrop tint (morning/day/sunset/night). */
+  autoDayNight: boolean
+  /** Volume normalization preference. */
+  normalizeVolume: boolean
 }
 
 export const EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
@@ -213,7 +219,10 @@ export const DEFAULT_SETTINGS: Settings = {
   weatherMode: 'auto',
   weatherGeoConsent: 'pending',
   weatherCity: '',
-  newYearTheme: false
+  newYearTheme: false,
+  videoCovers: true,
+  autoDayNight: false,
+  normalizeVolume: false
 }
 
 /** Whether closing the window keeps the player in the tray: the user's choice, else on everywhere but Linux, where a tray icon is not guaranteed. */
@@ -464,6 +473,9 @@ export function sanitizeSettings(raw: unknown): Settings {
     ),
     weatherCity:
       typeof input.weatherCity === 'string' ? input.weatherCity.trim().slice(0, 100) : '',
-    newYearTheme: bool('newYearTheme', DEFAULT_SETTINGS.newYearTheme)
+    newYearTheme: bool('newYearTheme', DEFAULT_SETTINGS.newYearTheme),
+    videoCovers: bool('videoCovers', DEFAULT_SETTINGS.videoCovers),
+    autoDayNight: bool('autoDayNight', DEFAULT_SETTINGS.autoDayNight),
+    normalizeVolume: bool('normalizeVolume', DEFAULT_SETTINGS.normalizeVolume)
   }
 }

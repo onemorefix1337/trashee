@@ -1,8 +1,17 @@
-import { useEffect, useRef, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { coverUrl } from '../lib/cover'
 import { createAmbientWebGL } from '../lib/webgl-vis'
 import { currentTrack, usePlayer } from '../store/player'
 import { useSettings } from '../store/settings'
+
+type DayPhase = 'morning' | 'day' | 'sunset' | 'night'
+
+function getDayPhase(hour: number): DayPhase {
+  if (hour >= 6 && hour < 11) return 'morning'
+  if (hour >= 11 && hour < 17) return 'day'
+  if (hour >= 17 && hour < 21) return 'sunset'
+  return 'night'
+}
 
 /**
  * Customizable background layer:
@@ -18,12 +27,30 @@ export default function Ambient(): JSX.Element {
   const motion = useSettings((s) => s.motion)
   const bgMode = useSettings((s) => s.bgMode)
   const bgCustomUrl = useSettings((s) => s.bgCustomUrl)
+  const videoCovers = useSettings((s) => s.videoCovers)
+  const autoDayNight = useSettings((s) => s.autoDayNight)
+  const [failedVideoUri, setFailedVideoUri] = useState<string | null>(null)
+  const [dayPhase, setDayPhase] = useState<DayPhase>(() => getDayPhase(new Date().getHours()))
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const coverSrc = bgMode === 'blur' ? coverUrl(track, '400x400') : null
+  const videoCoverUri = (track as { backgroundVideoUri?: string } | null | undefined)
+    ?.backgroundVideoUri
+  const showVideoCover = Boolean(
+    videoCovers && motion !== 'off' && videoCoverUri && failedVideoUri !== videoCoverUri
+  )
   const useShader = (bgMode === 'ambient' || bgMode === 'liquid') && motion !== 'off'
   const isCustomVideo =
     bgMode === 'custom' && /^data:video\/|\.mp4($|\?)|\.webm($|\?)/i.test(bgCustomUrl)
+  const dayClass = autoDayNight ? ` day-${dayPhase}` : ''
+
+  useEffect(() => {
+    if (!autoDayNight) return
+    const syncPhase = (): void => setDayPhase(getDayPhase(new Date().getHours()))
+    syncPhase()
+    const timer = window.setInterval(syncPhase, 5 * 60 * 1000)
+    return () => window.clearInterval(timer)
+  }, [autoDayNight])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -144,17 +171,33 @@ export default function Ambient(): JSX.Element {
     }
   }, [playing, motion, bgMode, useShader])
 
-  if (bgMode === 'oled') {
-    return <div className="ambient oled" aria-hidden="true" />
+  if (bgMode === 'oled' && !showVideoCover) {
+    return <div className={`ambient oled${dayClass}`} aria-hidden="true" />
   }
 
   return (
-    <div className={`ambient mode-${bgMode}${playing ? ' live' : ''}`} aria-hidden="true">
-      {useShader && <canvas ref={canvasRef} className="ambient-mesh-canvas" />}
-      {bgMode === 'blur' && coverSrc && (
+    <div
+      className={`ambient mode-${bgMode}${playing ? ' live' : ''}${dayClass}`}
+      aria-hidden="true"
+    >
+      {showVideoCover && videoCoverUri && (
+        <video
+          key={videoCoverUri}
+          className="ambient-video-cover"
+          src={videoCoverUri}
+          autoPlay
+          muted
+          loop
+          playsInline
+          onError={() => setFailedVideoUri(videoCoverUri)}
+        />
+      )}
+      {!showVideoCover && useShader && <canvas ref={canvasRef} className="ambient-mesh-canvas" />}
+      {!showVideoCover && bgMode === 'blur' && coverSrc && (
         <div className="ambient-cover-bg" style={{ backgroundImage: `url("${coverSrc}")` }} />
       )}
-      {bgMode === 'custom' &&
+      {!showVideoCover &&
+        bgMode === 'custom' &&
         bgCustomUrl &&
         (isCustomVideo ? (
           <video
@@ -168,14 +211,14 @@ export default function Ambient(): JSX.Element {
         ) : (
           <div className="ambient-cover-bg" style={{ backgroundImage: `url("${bgCustomUrl}")` }} />
         ))}
-      {bgMode === 'ambient' && (
+      {!showVideoCover && bgMode === 'ambient' && (
         <>
           <span />
           <span />
           <span />
         </>
       )}
-      {bgMode === 'liquid' && (
+      {!showVideoCover && bgMode === 'liquid' && (
         <>
           <span className="liquid-blob a" />
           <span className="liquid-blob b" />

@@ -37,6 +37,9 @@ fun normalizeTrack(raw: JsonElement?): Track = Track(
     coverUri = raw["coverUri"].str() ?: raw["ogImage"].str(),
     available = raw["available"].bool() != false,
     explicit = raw["explicit"].bool() == true || raw["contentWarning"].str() == "explicit",
+    backgroundVideoUri = raw["backgroundVideoUri"].str()
+        ?.trim()
+        ?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) },
 )
 
 /** Cover URI template ("host/path/%%"); mosaic covers (several pictures) use their first picture. */

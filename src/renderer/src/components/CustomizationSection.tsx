@@ -5,22 +5,24 @@ import {
   decodeLayoutCode,
   encodeLayoutCode
 } from '../../../shared/layout-preset'
-import type {
-  AccentMode,
-  AppIconTheme,
-  BgMode,
-  CoverAnim,
-  DoubleClickCoverAction,
-  DoubleClickTrackAction,
-  ListDensity,
-  LyricsAlign,
-  LyricsSize,
-  LyricsStyle,
-  PlayerActionId,
-  UiFont,
-  UiRadius,
-  UiSoundPack,
-  WeatherMode
+import { LISTENING_SCENARIOS } from '../../../shared/scenarios'
+import {
+  sanitizeSettings,
+  type AccentMode,
+  type AppIconTheme,
+  type BgMode,
+  type CoverAnim,
+  type DoubleClickCoverAction,
+  type DoubleClickTrackAction,
+  type ListDensity,
+  type LyricsAlign,
+  type LyricsSize,
+  type LyricsStyle,
+  type PlayerActionId,
+  type UiFont,
+  type UiRadius,
+  type UiSoundPack,
+  type WeatherMode
 } from '../../../shared/settings'
 import { clearWeatherCache, readCachedWeather } from '../lib/weather'
 import { playUiSound } from '../lib/ui-sounds'
@@ -97,6 +99,9 @@ export default function CustomizationSection(): JSX.Element {
   const notchShowTimer = useSettings((st) => st.notchShowTimer)
   const notchShowLike = useSettings((st) => st.notchShowLike)
   const newYearTheme = useSettings((st) => st.newYearTheme)
+  const videoCovers = useSettings((st) => st.videoCovers)
+  const autoDayNight = useSettings((st) => st.autoDayNight)
+  const normalizeVolume = useSettings((st) => st.normalizeVolume)
   const weatherMode = useSettings((st) => st.weatherMode)
   const weatherGeoConsent = useSettings((st) => st.weatherGeoConsent)
   const weatherCity = useSettings((st) => st.weatherCity)
@@ -127,6 +132,9 @@ export default function CustomizationSection(): JSX.Element {
     notchShowTimer,
     notchShowLike,
     newYearTheme,
+    videoCovers,
+    autoDayNight,
+    normalizeVolume,
     weatherMode,
     weatherGeoConsent,
     weatherCity
@@ -138,6 +146,7 @@ export default function CustomizationSection(): JSX.Element {
   }, [weatherMode, weatherCity])
   const bgFileRef = useRef<HTMLInputElement>(null)
   const soundFileRef = useRef<HTMLInputElement>(null)
+  const profileFileRef = useRef<HTMLInputElement>(null)
 
   const togglePlayerAction = (id: PlayerActionId): void => {
     const cur = s.playerHiddenActions
@@ -172,6 +181,40 @@ export default function CustomizationSection(): JSX.Element {
     }
   }
 
+  const exportProfile = (): void => {
+    try {
+      const json = JSON.stringify(getSettings(), null, 2)
+      const blob = new Blob([json], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'trashee-profile.trashee'
+      link.click()
+      URL.revokeObjectURL(url)
+      playUiSound('confirm')
+      showToast('Профиль .trashee сохранён')
+    } catch {
+      playUiSound('error')
+      showToast('Не удалось экспортировать профиль')
+    }
+  }
+
+  const importProfile = async (file: File): Promise<void> => {
+    try {
+      const text = await file.text()
+      const parsed: unknown = JSON.parse(text)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid profile format')
+      }
+      updateSettings(sanitizeSettings(parsed))
+      playUiSound('confirm')
+      showToast('Профиль .trashee импортирован')
+    } catch {
+      playUiSound('error')
+      showToast('Не удалось прочитать файл профиля .trashee')
+    }
+  }
+
   const readMediaFile = (file: File, maxBytes: number, onLoad: (url: string) => void): void => {
     if (file.size > maxBytes) {
       showToast(`Файл слишком большой (макс. ${Math.round(maxBytes / 1048576)} МБ)`)
@@ -193,6 +236,84 @@ export default function CustomizationSection(): JSX.Element {
     >
       <h3 className="section-title">Тонкая кастомизация</h3>
       <div className="settings-card">
+        <Row title="Сценарии" hint="Быстро переключают эквалайзер, волну, фон и атмосферу." stacked>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {LISTENING_SCENARIOS.map((scenario) => (
+              <button
+                key={scenario.id}
+                type="button"
+                className="chip"
+                title={scenario.description}
+                onClick={() => {
+                  updateSettings(scenario.patch)
+                  playUiSound('tap')
+                  showToast(`Сценарий: ${scenario.label}`)
+                }}
+              >
+                {scenario.label}
+              </button>
+            ))}
+          </div>
+        </Row>
+
+        <Row
+          title="Профиль (.trashee)"
+          hint="Полный экспорт и импорт всех настроек плеера в JSON-файл."
+        >
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="chip on" onClick={exportProfile}>
+              Экспорт
+            </button>
+            <button type="button" className="chip" onClick={() => profileFileRef.current?.click()}>
+              Импорт
+            </button>
+            <input
+              ref={profileFileRef}
+              type="file"
+              accept=".trashee,.json"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void importProfile(file)
+              }}
+            />
+          </div>
+        </Row>
+
+        <Row
+          title="Видеообложки Яндекса"
+          hint="Показывает зацикленное видео на фоне, если оно есть у трека."
+        >
+          <Switch
+            label="Видеообложки Яндекса"
+            checked={s.videoCovers}
+            onChange={(v) => updateSettings({ videoCovers: v })}
+          />
+        </Row>
+
+        <Row
+          title="Авто-тема по времени суток"
+          hint="Добавляет мягкий оттенок утра, дня, заката или ночи."
+        >
+          <Switch
+            label="Авто-тема по времени суток"
+            checked={s.autoDayNight}
+            onChange={(v) => updateSettings({ autoDayNight: v })}
+          />
+        </Row>
+
+        <Row
+          title="Выравнивание громкости"
+          hint="Предпочтение нормализации громкости между треками."
+        >
+          <Switch
+            label="Выравнивание громкости"
+            checked={s.normalizeVolume}
+            onChange={(v) => updateSettings({ normalizeVolume: v })}
+          />
+        </Row>
+
         <Row
           title="Пресеты раскладки"
           hint="Готовые стили интерфейса плюс обмен коротким кодом."

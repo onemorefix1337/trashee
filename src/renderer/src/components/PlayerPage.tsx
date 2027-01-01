@@ -9,6 +9,7 @@ import { HUD_REQUESTED_VIEW_KEY, setUiMode } from '../store/uiMode'
 import { openCollection, openSimilar } from '../store/nav'
 import { openPlaylistPicker } from '../store/picker'
 import {
+  clearHistory,
   clearUpcoming,
   currentTrack,
   cycleRepeat,
@@ -16,6 +17,7 @@ import {
   jumpTo,
   moveInQueue,
   next,
+  playFromHistory,
   previous,
   removeFromQueue,
   restoreResume,
@@ -54,11 +56,12 @@ import TrackList from './TrackList'
 const TILT_DEGREES = 14
 const TILT_SPRING = { stiffness: 140, damping: 14 }
 
-type Panel = 'queue' | 'lyrics'
+type Panel = 'queue' | 'lyrics' | 'history'
 
 const PANEL_OPTIONS: { value: Panel; label: string }[] = [
   { value: 'queue', label: 'Дальше' },
-  { value: 'lyrics', label: 'Текст' }
+  { value: 'lyrics', label: 'Текст' },
+  { value: 'history', label: 'История' }
 ]
 
 const bassScaleFallback = 1
@@ -206,6 +209,7 @@ export default function PlayerPage(): JSX.Element {
   const scrollToLyrics = useRef(false)
   const track = usePlayer(currentTrack)
   const queue = usePlayer((s) => s.queue)
+  const history = usePlayer((s) => s.history)
   const index = usePlayer((s) => s.index)
   const playing = usePlayer((s) => s.playing)
   const loading = usePlayer((s) => s.loading)
@@ -527,6 +531,11 @@ export default function PlayerPage(): JSX.Element {
               Очистить
             </button>
           )}
+          {panel === 'history' && history.length > 0 && (
+            <button className="chip" onClick={clearHistory} title="Очистить историю прослушивания">
+              Очистить
+            </button>
+          )}
         </div>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -543,6 +552,12 @@ export default function PlayerPage(): JSX.Element {
           >
             {panel === 'lyrics' ? (
               <LyricsPanel track={track} />
+            ) : panel === 'history' ? (
+              history.length === 0 ? (
+                <p className="muted">История пуста</p>
+              ) : (
+                <TrackList tracks={history} onPlay={(i) => void playFromHistory(i)} enablePreview />
+              )
             ) : upcoming.length === 0 ? (
               <p className="muted">Очередь пуста</p>
             ) : (

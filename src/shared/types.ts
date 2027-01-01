@@ -29,6 +29,7 @@ export interface Track {
   artists: Artist[]
   albums: Album[]
   coverUri?: string
+  backgroundVideoUri?: string
   available: boolean
   explicit: boolean
 }

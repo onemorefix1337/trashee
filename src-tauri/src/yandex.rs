@@ -1323,6 +1323,11 @@ pub fn normalize_track(raw: &Value) -> Track {
         .or_else(|| raw.get("ogImage"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
+    let background_video_uri = raw
+        .get("backgroundVideoUri")
+        .and_then(|v| v.as_str())
+        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+        .map(|s| s.to_string());
     let available = raw
         .get("available")
         .and_then(|v| v.as_bool())
@@ -1341,6 +1346,7 @@ pub fn normalize_track(raw: &Value) -> Track {
         artists,
         albums,
         cover_uri,
+        background_video_uri,
         available,
         explicit,
     }

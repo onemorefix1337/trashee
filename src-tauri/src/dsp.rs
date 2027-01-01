@@ -11,6 +11,8 @@ pub struct DspSettings {
     pub pan: f32,
     pub limiter_enabled: bool,
     pub normalize_enabled: bool,
+    #[serde(default)]
+    pub normalize_volume: bool,
     pub bass_enabled: bool,
     pub bass_mode: String,
     pub bass_gain_db: f32,
@@ -39,6 +41,7 @@ impl Default for DspSettings {
             pan: 0.0,
             limiter_enabled: true,
             normalize_enabled: false,
+            normalize_volume: false,
             bass_enabled: false,
             bass_mode: "natural".to_string(),
             bass_gain_db: 4.0,
@@ -128,6 +131,9 @@ pub struct PreparedDsp {
     reverb_damp: f32,
     reverb_mix: f32,
     normalize_enabled: bool,
+    normalize_volume: bool,
+    norm_rms_attack: f32,
+    norm_rms_release: f32,
     output_gain_active: bool,
     output_gain: f32,
     pan_active: bool,
@@ -181,6 +187,9 @@ impl PreparedDsp {
             reverb_damp: 0.12 + cfg.reverb_damp * 0.58,
             reverb_mix: cfg.reverb_mix,
             normalize_enabled: cfg.normalize_enabled,
+            normalize_volume: cfg.normalize_volume,
+            norm_rms_attack: (1.0 - (-1.0 / (0.04 * sr)).exp()).clamp(0.0001, 0.05),
+            norm_rms_release: (1.0 - (-1.0 / (0.45 * sr)).exp()).clamp(0.00001, 0.01),
             output_gain_active: cfg.output_gain_db.abs() > 0.05,
             output_gain: if cfg.output_gain_db.abs() > 0.05 {
                 10.0_f32.powf(cfg.output_gain_db / 20.0)
@@ -293,6 +302,7 @@ pub struct DspProcessor {
     cf_lp_l: OnePoleFilter,
     cf_lp_r: OnePoleFilter,
     norm_env: f32,
+    norm_rms_sq: f32,
     combs_l: [Comb; 4],
     combs_r: [Comb; 4],
     allpass_l: [Allpass; 2],
@@ -313,6 +323,7 @@ impl DspProcessor {
             cf_lp_l: OnePoleFilter::new(),
             cf_lp_r: OnePoleFilter::new(),
             norm_env: 0.25,
+            norm_rms_sq: 0.22 * 0.22,
             combs_l: [
                 Comb::new(sz(1116)),
                 Comb::new(sz(1188)),
@@ -338,6 +349,7 @@ impl DspProcessor {
         self.cf_lp_l.reset();
         self.cf_lp_r.reset();
         self.norm_env = 0.25;
+        self.norm_rms_sq = 0.22 * 0.22;
         for c in &mut self.combs_l {
             c.reset();
         }
@@ -463,8 +475,20 @@ impl DspProcessor {
             r = r * (1.0 - wet * 0.35) + wet_r * wet * 0.45;
         }
 
-        // Gentle automatic loudness leveling (AGC / RMS envelope).
-        if p.normalize_enabled {
+        // Gentle automatic loudness leveling (soft RMS envelope targeting ~0.22 RMS).
+        if p.normalize_volume {
+            let sq = 0.5 * (l * l + r * r);
+            let coeff = if sq > self.norm_rms_sq {
+                p.norm_rms_attack
+            } else {
+                p.norm_rms_release
+            };
+            self.norm_rms_sq += coeff * (sq - self.norm_rms_sq);
+            let rms = self.norm_rms_sq.sqrt().max(0.04);
+            let gain = (0.22 / rms).clamp(0.45, 2.2);
+            l *= gain;
+            r *= gain;
+        } else if p.normalize_enabled {
             let peak = l.abs().max(r.abs());
             let coeff = if peak > self.norm_env { 0.004 } else { 0.00018 };
             self.norm_env += coeff * (peak - self.norm_env);
@@ -573,5 +597,33 @@ mod tests {
         let (l, r) = proc.process_stereo(0.4, 0.4, &cfg);
         assert!(l > 0.3);
         assert_eq!(r, 0.0);
+    }
+
+    #[test]
+    fn normalize_volume_levels_quiet_and_loud() {
+        let cfg = DspSettings {
+            normalize_volume: true,
+            limiter_enabled: true,
+            ..Default::default()
+        };
+        let mut quiet_proc = DspProcessor::new(44_100);
+        let mut last_quiet = 0.0_f32;
+        for i in 0..40_000 {
+            let s = (i as f32 * 0.05).sin() * 0.08;
+            let (l, r) = quiet_proc.process_stereo(s, s, &cfg);
+            assert!(l.is_finite() && r.is_finite());
+            last_quiet = l.abs().max(last_quiet * 0.999);
+        }
+        assert!(last_quiet > 0.12, "quiet signal should be boosted, got {last_quiet}");
+
+        let mut loud_proc = DspProcessor::new(44_100);
+        let mut last_loud = 0.0_f32;
+        for i in 0..40_000 {
+            let s = (i as f32 * 0.05).sin() * 0.85;
+            let (l, r) = loud_proc.process_stereo(s, s, &cfg);
+            assert!(l.is_finite() && r.is_finite());
+            last_loud = l.abs().max(last_loud * 0.999);
+        }
+        assert!(last_loud < 0.7, "loud signal should be attenuated, got {last_loud}");
     }
 }

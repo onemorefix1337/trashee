@@ -532,8 +532,11 @@ impl NativeAudioEngine {
             }
 
             loop {
+                let short_fade = incoming_fade.map(|(_, d)| d <= 0.1).unwrap_or(false);
                 let fading = outgoing_sink.is_some() || incoming_fade.is_some() || preview_sink.is_some();
-                let wait_dur = if fading {
+                let wait_dur = if short_fade {
+                    Duration::from_millis(5)
+                } else if fading {
                     Duration::from_millis(20)
                 } else if t_vis.load(Ordering::Relaxed) && has_active_track {
                     Duration::from_millis(32)
@@ -667,8 +670,19 @@ impl NativeAudioEngine {
                             incoming_fade = None;
                             if let Some(ref s) = sink {
                                 let vol = t_state.read().unwrap().volume;
-                                s.set_volume(vol * fade_gain);
+                                let target_vol = vol * fade_gain;
+                                if !s.is_paused() && target_vol > 0.005 {
+                                    // Soft 40ms micro-fade out to avoid pause click.
+                                    let steps: u32 = 8;
+                                    for i in 1..=steps {
+                                        let t = i as f32 / steps as f32;
+                                        let g = (t * std::f32::consts::FRAC_PI_2).cos();
+                                        s.set_volume(target_vol * g);
+                                        std::thread::sleep(Duration::from_millis(5));
+                                    }
+                                }
                                 s.pause();
+                                s.set_volume(target_vol);
                             }
                             let snapshot = {
                                 let mut st = t_state.write().unwrap();
@@ -679,6 +693,9 @@ impl NativeAudioEngine {
                         }
                         AudioCmd::Resume => {
                             if let Some(ref s) = sink {
+                                // Soft 40ms micro-fade in via the existing incoming_fade ramp.
+                                s.set_volume(0.0);
+                                incoming_fade = Some((std::time::Instant::now(), 0.04));
                                 s.play();
                                 let snapshot = {
                                     let mut st = t_state.write().unwrap();

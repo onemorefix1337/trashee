@@ -3710,6 +3710,38 @@ textarea {
   object-fit: cover;
   opacity: 0.42;
 }
+.ambient-video-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.34;
+  pointer-events: none;
+}
+.ambient.day-morning::before,
+.ambient.day-day::before,
+.ambient.day-sunset::before,
+.ambient.day-night::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: background 1.2s ease;
+}
+.ambient.day-morning::before {
+  background: radial-gradient(120% 90% at 20% 0%, rgba(255, 204, 138, 0.08), transparent 65%);
+}
+.ambient.day-day::before {
+  background: radial-gradient(120% 90% at 50% 0%, rgba(168, 214, 255, 0.055), transparent 65%);
+}
+.ambient.day-sunset::before {
+  background: radial-gradient(120% 90% at 85% 10%, rgba(255, 130, 92, 0.09), transparent 65%);
+}
+.ambient.day-night::before {
+  background: radial-gradient(120% 100% at 50% 0%, rgba(72, 92, 168, 0.085), rgba(4, 6, 18, 0.14));
+}
 .liquid-blob {
   position: absolute;
   width: 58vw;

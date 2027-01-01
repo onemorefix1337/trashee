@@ -47,6 +47,9 @@ pub struct Track {
     pub albums: Vec<Album>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    pub background_video_uri: Option<String>,
     pub available: bool,
     pub explicit: bool,
 }

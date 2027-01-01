@@ -33,6 +33,221 @@ const FONT_FAMILIES: Record<QuoteFont, string> = {
   mono: "'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace"
 }
 
+interface FrameAnim {
+  glowPulse: number
+  textAlpha: number
+  textOffsetY: number
+  discAngle: number
+}
+
+const STATIC_ANIM: FrameAnim = {
+  glowPulse: 1,
+  textAlpha: 1,
+  textOffsetY: 0,
+  discAngle: 0
+}
+
+function drawQuoteFrame(
+  c: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  track: Track,
+  template: Template,
+  ratio: Ratio,
+  font: QuoteFont,
+  picked: number[],
+  lines: string[],
+  img?: HTMLImageElement,
+  rgb?: Rgb | null,
+  anim: FrameAnim = STATIC_ANIM
+): void {
+  const family = FONT_FAMILIES[font]
+  const isLight = template === 'paper' || template === 'polaroid'
+  const fg = isLight ? '#141418' : '#ffffff'
+  const fgMuted = isLight ? 'rgba(20,20,24,0.62)' : 'rgba(255,255,255,0.64)'
+
+  c.clearRect(0, 0, w, h)
+  const [ar, ag, ab] = rgb ?? [168, 108, 255]
+  const dark = (f: number): string =>
+    `rgb(${Math.round(ar * f)}, ${Math.round(ag * f)}, ${Math.round(ab * f)})`
+
+  if (template === 'paper') {
+    c.fillStyle = '#f3efe6'
+    c.fillRect(0, 0, w, h)
+  } else if (template === 'polaroid') {
+    c.fillStyle = '#121216'
+    c.fillRect(0, 0, w, h)
+  } else if (template === 'poster') {
+    const g = c.createLinearGradient(0, 0, w, h)
+    g.addColorStop(0, `rgb(${ar}, ${ag}, ${ab})`)
+    g.addColorStop(1, dark(0.28))
+    c.fillStyle = g
+    c.fillRect(0, 0, w, h)
+  } else if (template === 'neon') {
+    c.fillStyle = '#06050c'
+    c.fillRect(0, 0, w, h)
+    const glow = c.createRadialGradient(
+      w * 0.5,
+      h * 0.45,
+      20,
+      w * 0.5,
+      h * 0.45,
+      w * (0.72 * (0.92 + 0.08 * anim.glowPulse))
+    )
+    glow.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${Math.min(0.72, 0.48 * anim.glowPulse)})`)
+    glow.addColorStop(1, 'rgba(6,5,12,0)')
+    c.fillStyle = glow
+    c.fillRect(0, 0, w, h)
+  } else {
+    const grad = c.createLinearGradient(0, 0, w, h)
+    if (template === 'minimal') {
+      grad.addColorStop(0, dark(0.16))
+      grad.addColorStop(0.55, '#0e0e13')
+      grad.addColorStop(1, '#08080b')
+    } else if (template === 'vinyl') {
+      grad.addColorStop(0, dark(0.28))
+      grad.addColorStop(0.55, dark(0.12))
+      grad.addColorStop(1, '#07070a')
+    } else {
+      grad.addColorStop(0, dark(0.42))
+      grad.addColorStop(0.55, dark(0.18))
+      grad.addColorStop(1, '#08080c')
+    }
+    c.fillStyle = grad
+    c.fillRect(0, 0, w, h)
+  }
+
+  if (!isLight && template !== 'neon') {
+    const bloomRadius = w * (0.72 * (0.9 + 0.12 * anim.glowPulse))
+    const baseAlpha = template === 'minimal' ? 0.14 : 0.26
+    const bloom = c.createRadialGradient(w * 0.28, h * 0.3, 10, w * 0.28, h * 0.3, bloomRadius)
+    bloom.addColorStop(
+      0,
+      `rgba(${ar}, ${ag}, ${ab}, ${Math.min(0.55, baseAlpha * anim.glowPulse)})`
+    )
+    bloom.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`)
+    c.fillStyle = bloom
+    c.fillRect(0, 0, w, h)
+  }
+
+  const pad = ratio === 'story' ? 48 : 40
+  const cardX = pad
+  const cardY = pad
+  const cardW = w - pad * 2
+  const cardH = h - pad * 2
+
+  if (template === 'polaroid') {
+    c.fillStyle = '#faf8f4'
+    c.beginPath()
+    c.roundRect(cardX, cardY, cardW, cardH, 12)
+    c.fill()
+  } else if (template === 'paper') {
+    c.strokeStyle = 'rgba(20,20,24,0.22)'
+    c.lineWidth = 2
+    c.strokeRect(cardX, cardY, cardW, cardH)
+  } else if (template === 'neon') {
+    c.fillStyle = 'rgba(10,10,18,0.68)'
+    c.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${Math.min(1, 0.85 * anim.glowPulse)})`
+    c.lineWidth = 2.5
+    c.beginPath()
+    c.roundRect(cardX, cardY, cardW, cardH, 24)
+    c.fill()
+    c.stroke()
+  } else {
+    c.fillStyle = template === 'glass' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.04)'
+    c.strokeStyle = `rgba(${Math.min(255, ar + 60)}, ${Math.min(255, ag + 60)}, ${Math.min(255, ab + 60)}, 0.24)`
+    c.lineWidth = 1.5
+    c.beginPath()
+    c.roundRect(cardX, cardY, cardW, cardH, 28)
+    c.fill()
+    c.stroke()
+  }
+
+  const artSize = ratio === 'story' ? 104 : 72
+  if (template === 'vinyl') {
+    const cx = cardX + cardW - 110
+    const cy = h / 2
+    c.save()
+    c.beginPath()
+    c.roundRect(cardX, cardY, cardW, cardH, 28)
+    c.clip()
+    c.translate(cx, cy)
+    c.rotate(anim.discAngle)
+    const discGrad = c.createRadialGradient(-28, -28, 12, 0, 0, 108)
+    discGrad.addColorStop(0, '#2a2635')
+    discGrad.addColorStop(0.55, '#111016')
+    discGrad.addColorStop(1, '#060609')
+    c.fillStyle = discGrad
+    c.beginPath()
+    c.arc(0, 0, 104, 0, Math.PI * 2)
+    c.fill()
+    c.strokeStyle = 'rgba(255,255,255,0.08)'
+    c.lineWidth = 1
+    for (const r of [88, 76, 64, 52]) {
+      c.beginPath()
+      c.arc(0, 0, r, 0, Math.PI * 2)
+      c.stroke()
+    }
+    if (img) {
+      c.save()
+      c.beginPath()
+      c.arc(0, 0, 31, 0, Math.PI * 2)
+      c.clip()
+      c.drawImage(img, -31, -31, 62, 62)
+      c.restore()
+    }
+    c.fillStyle = '#09090d'
+    c.beginPath()
+    c.arc(0, 0, 7, 0, Math.PI * 2)
+    c.fill()
+    c.restore()
+  }
+
+  if (img) {
+    c.save()
+    c.beginPath()
+    c.roundRect(cardX + 32, cardY + 32, artSize, artSize, template === 'paper' ? 4 : 16)
+    c.clip()
+    c.drawImage(img, cardX + 32, cardY + 32, artSize, artSize)
+    c.restore()
+  }
+
+  const textLeft = cardX + 32 + artSize + 18
+  c.fillStyle = fg
+  c.font = `700 ${ratio === 'story' ? 28 : 22}px ${family}`
+  c.fillText(track.title.slice(0, 32), textLeft, cardY + 32 + artSize * 0.44)
+  c.fillStyle = fgMuted
+  c.font = `500 ${ratio === 'story' ? 20 : 16}px ${family}`
+  c.fillText(artistNames(track).slice(0, 36), textLeft, cardY + 32 + artSize * 0.78)
+
+  const quote = [...picked]
+    .sort((a, b) => a - b)
+    .map((i) => lines[i])
+    .filter(Boolean)
+    .join('\n')
+  const fontSize = ratio === 'story' ? 36 : ratio === 'wide' ? 30 : 34
+  const lineHeight = Math.round(fontSize * 1.32)
+  const maxTextWidth = template === 'vinyl' ? cardW - 260 : cardW - 64
+  const quoteLines = wrapText(c, quote || track.title, maxTextWidth, fontSize, family).slice(0, 7)
+  c.save()
+  c.globalAlpha = anim.textAlpha
+  c.fillStyle = fg
+  c.font = `700 ${fontSize}px ${family}`
+  const areaTop = cardY + 32 + artSize + 24
+  const areaBottom = cardY + cardH - 48
+  const blockH = quoteLines.length * lineHeight
+  const startY =
+    areaTop + Math.max(0, (areaBottom - areaTop - blockH) / 2) + fontSize * 0.85 + anim.textOffsetY
+  quoteLines.forEach((line, idx) => {
+    c.fillText(line, cardX + 32, startY + idx * lineHeight)
+  })
+  c.restore()
+
+  c.fillStyle = fgMuted
+  c.font = `600 14px ${family}`
+  c.fillText('trashee', cardX + 32, cardY + cardH - 24)
+}
+
 export default function QuoteCardDialog({
   open,
   track,
@@ -48,12 +263,28 @@ export default function QuoteCardDialog({
   const [ratio, setRatio] = useState<Ratio>('wide')
   const [font, setFont] = useState<QuoteFont>('sans')
   const [picked, setPicked] = useState<number[]>([0])
+  const [recording, setRecording] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const loadedImgRef = useRef<HTMLImageElement | undefined>(undefined)
+  const loadedRgbRef = useRef<Rgb | null>(null)
+  const recorderCleanupRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      recorderCleanupRef.current?.()
+      recorderCleanupRef.current = null
+      queueMicrotask(() => setRecording(false))
+      return
+    }
     queueMicrotask(() => setPicked(lines.length > 0 ? [0] : []))
   }, [open, lines])
+
+  useEffect(() => {
+    return () => {
+      recorderCleanupRef.current?.()
+      recorderCleanupRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (!open || !track || !canvasRef.current) return
@@ -65,197 +296,50 @@ export default function QuoteCardDialog({
     canvas.height = h
     const c = canvas.getContext('2d')
     if (!c) return
-    const family = FONT_FAMILIES[font]
-    const isLight = template === 'paper' || template === 'polaroid'
-    const fg = isLight ? '#141418' : '#ffffff'
-    const fgMuted = isLight ? 'rgba(20,20,24,0.62)' : 'rgba(255,255,255,0.64)'
 
-    const draw = (img?: HTMLImageElement, rgb?: Rgb | null): void => {
-      c.clearRect(0, 0, w, h)
-      const [ar, ag, ab] = rgb ?? [168, 108, 255]
-      const dark = (f: number): string =>
-        `rgb(${Math.round(ar * f)}, ${Math.round(ag * f)}, ${Math.round(ab * f)})`
+    loadedImgRef.current = undefined
+    loadedRgbRef.current = null
+    drawQuoteFrame(c, w, h, track, template, ratio, font, picked, lines)
 
-      if (template === 'paper') {
-        c.fillStyle = '#f3efe6'
-        c.fillRect(0, 0, w, h)
-      } else if (template === 'polaroid') {
-        c.fillStyle = '#121216'
-        c.fillRect(0, 0, w, h)
-      } else if (template === 'poster') {
-        const g = c.createLinearGradient(0, 0, w, h)
-        g.addColorStop(0, `rgb(${ar}, ${ag}, ${ab})`)
-        g.addColorStop(1, dark(0.28))
-        c.fillStyle = g
-        c.fillRect(0, 0, w, h)
-      } else if (template === 'neon') {
-        c.fillStyle = '#06050c'
-        c.fillRect(0, 0, w, h)
-        const glow = c.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.45, w * 0.72)
-        glow.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.48)`)
-        glow.addColorStop(1, 'rgba(6,5,12,0)')
-        c.fillStyle = glow
-        c.fillRect(0, 0, w, h)
-      } else {
-        const grad = c.createLinearGradient(0, 0, w, h)
-        if (template === 'minimal') {
-          grad.addColorStop(0, dark(0.16))
-          grad.addColorStop(0.55, '#0e0e13')
-          grad.addColorStop(1, '#08080b')
-        } else if (template === 'vinyl') {
-          grad.addColorStop(0, dark(0.28))
-          grad.addColorStop(0.55, dark(0.12))
-          grad.addColorStop(1, '#07070a')
-        } else {
-          grad.addColorStop(0, dark(0.42))
-          grad.addColorStop(0.55, dark(0.18))
-          grad.addColorStop(1, '#08080c')
-        }
-        c.fillStyle = grad
-        c.fillRect(0, 0, w, h)
-      }
-
-      if (!isLight && template !== 'neon') {
-        const bloom = c.createRadialGradient(w * 0.28, h * 0.3, 10, w * 0.28, h * 0.3, w * 0.72)
-        bloom.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${template === 'minimal' ? 0.14 : 0.26})`)
-        bloom.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`)
-        c.fillStyle = bloom
-        c.fillRect(0, 0, w, h)
-      }
-
-      const pad = ratio === 'story' ? 48 : 40
-      const cardX = pad
-      const cardY = pad
-      const cardW = w - pad * 2
-      const cardH = h - pad * 2
-
-      if (template === 'polaroid') {
-        c.fillStyle = '#faf8f4'
-        c.beginPath()
-        c.roundRect(cardX, cardY, cardW, cardH, 12)
-        c.fill()
-      } else if (template === 'paper') {
-        c.strokeStyle = 'rgba(20,20,24,0.22)'
-        c.lineWidth = 2
-        c.strokeRect(cardX, cardY, cardW, cardH)
-      } else if (template === 'neon') {
-        c.fillStyle = 'rgba(10,10,18,0.68)'
-        c.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.85)`
-        c.lineWidth = 2.5
-        c.beginPath()
-        c.roundRect(cardX, cardY, cardW, cardH, 24)
-        c.fill()
-        c.stroke()
-      } else {
-        c.fillStyle = template === 'glass' ? 'rgba(255,255,255,0.065)' : 'rgba(255,255,255,0.04)'
-        c.strokeStyle = `rgba(${Math.min(255, ar + 60)}, ${Math.min(255, ag + 60)}, ${Math.min(255, ab + 60)}, 0.24)`
-        c.lineWidth = 1.5
-        c.beginPath()
-        c.roundRect(cardX, cardY, cardW, cardH, 28)
-        c.fill()
-        c.stroke()
-      }
-
-      const artSize = ratio === 'story' ? 104 : 72
-      if (template === 'vinyl') {
-        const cx = cardX + cardW - 110
-        const cy = h / 2
-        c.save()
-        c.beginPath()
-        c.roundRect(cardX, cardY, cardW, cardH, 28)
-        c.clip()
-        const discGrad = c.createRadialGradient(cx - 28, cy - 28, 12, cx, cy, 108)
-        discGrad.addColorStop(0, '#2a2635')
-        discGrad.addColorStop(0.55, '#111016')
-        discGrad.addColorStop(1, '#060609')
-        c.fillStyle = discGrad
-        c.beginPath()
-        c.arc(cx, cy, 104, 0, Math.PI * 2)
-        c.fill()
-        c.strokeStyle = 'rgba(255,255,255,0.08)'
-        c.lineWidth = 1
-        for (const r of [88, 76, 64, 52]) {
-          c.beginPath()
-          c.arc(cx, cy, r, 0, Math.PI * 2)
-          c.stroke()
-        }
-        if (img) {
-          c.save()
-          c.beginPath()
-          c.arc(cx, cy, 31, 0, Math.PI * 2)
-          c.clip()
-          c.drawImage(img, cx - 31, cy - 31, 62, 62)
-          c.restore()
-        }
-        c.fillStyle = '#09090d'
-        c.beginPath()
-        c.arc(cx, cy, 7, 0, Math.PI * 2)
-        c.fill()
-        c.restore()
-      }
-
-      if (img) {
-        c.save()
-        c.beginPath()
-        c.roundRect(cardX + 32, cardY + 32, artSize, artSize, template === 'paper' ? 4 : 16)
-        c.clip()
-        c.drawImage(img, cardX + 32, cardY + 32, artSize, artSize)
-        c.restore()
-      }
-
-      const textLeft = cardX + 32 + artSize + 18
-      c.fillStyle = fg
-      c.font = `700 ${ratio === 'story' ? 28 : 22}px ${family}`
-      c.fillText(track.title.slice(0, 32), textLeft, cardY + 32 + artSize * 0.44)
-      c.fillStyle = fgMuted
-      c.font = `500 ${ratio === 'story' ? 20 : 16}px ${family}`
-      c.fillText(artistNames(track).slice(0, 36), textLeft, cardY + 32 + artSize * 0.78)
-
-      const quote = picked
-        .sort((a, b) => a - b)
-        .map((i) => lines[i])
-        .filter(Boolean)
-        .join('\n')
-      const fontSize = ratio === 'story' ? 36 : ratio === 'wide' ? 30 : 34
-      const lineHeight = Math.round(fontSize * 1.32)
-      const maxTextWidth = template === 'vinyl' ? cardW - 260 : cardW - 64
-      const quoteLines = wrapText(c, quote || track.title, maxTextWidth, fontSize, family).slice(
-        0,
-        7
-      )
-      c.fillStyle = fg
-      c.font = `700 ${fontSize}px ${family}`
-      const areaTop = cardY + 32 + artSize + 24
-      const areaBottom = cardY + cardH - 48
-      const blockH = quoteLines.length * lineHeight
-      const startY = areaTop + Math.max(0, (areaBottom - areaTop - blockH) / 2) + fontSize * 0.85
-      quoteLines.forEach((line, idx) => {
-        c.fillText(line, cardX + 32, startY + idx * lineHeight)
-      })
-
-      c.fillStyle = fgMuted
-      c.font = `600 14px ${family}`
-      c.fillText('trashee', cardX + 32, cardY + cardH - 24)
-    }
-
-    draw()
     const url = coverUrl(track, '400x400')
     if (url) {
       let alive = true
-      let loadedImg: HTMLImageElement | undefined
-      let loadedRgb: Rgb | null = null
       const img = new Image()
       img.crossOrigin = 'anonymous'
       img.onload = () => {
         if (!alive) return
-        loadedImg = img
-        draw(loadedImg, loadedRgb)
+        loadedImgRef.current = img
+        drawQuoteFrame(
+          c,
+          w,
+          h,
+          track,
+          template,
+          ratio,
+          font,
+          picked,
+          lines,
+          loadedImgRef.current,
+          loadedRgbRef.current
+        )
       }
       img.src = url
       void dominantColor(url).then((rgb) => {
         if (!alive) return
-        loadedRgb = rgb
-        draw(loadedImg, loadedRgb)
+        loadedRgbRef.current = rgb
+        drawQuoteFrame(
+          c,
+          w,
+          h,
+          track,
+          template,
+          ratio,
+          font,
+          picked,
+          lines,
+          loadedImgRef.current,
+          loadedRgbRef.current
+        )
       })
       return () => {
         alive = false
@@ -291,6 +375,108 @@ export default function QuoteCardDialog({
         savePng()
       }
     }, 'image/png')
+  }
+
+  const saveWebm = (): void => {
+    if (!track || recording) return
+    if (typeof MediaRecorder === 'undefined') {
+      showToast('Браузер не поддерживает запись WebM')
+      return
+    }
+    const dim = RATIOS.find((r) => r.id === ratio) ?? RATIOS[0]
+    const offscreen = document.createElement('canvas')
+    offscreen.width = dim.w
+    offscreen.height = dim.h
+    if (typeof offscreen.captureStream !== 'function') {
+      showToast('Браузер не поддерживает запись видео с canvas')
+      return
+    }
+    const ctx = offscreen.getContext('2d')
+    if (!ctx) return
+
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+      ? 'video/webm;codecs=vp9'
+      : MediaRecorder.isTypeSupported('video/webm')
+        ? 'video/webm'
+        : ''
+    if (!mimeType) {
+      showToast('Браузер не поддерживает формат WebM')
+      return
+    }
+
+    const stream = offscreen.captureStream(30)
+    let recorder: MediaRecorder
+    try {
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_000_000 })
+    } catch {
+      stream.getTracks().forEach((t) => t.stop())
+      showToast('Не удалось запустить запись WebM')
+      return
+    }
+
+    const chunks: BlobPart[] = []
+    let cancelled = false
+    let rafId = 0
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data)
+    }
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop())
+      recorderCleanupRef.current = null
+      setRecording(false)
+      if (cancelled || chunks.length === 0) return
+      const blob = new Blob(chunks, { type: mimeType })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.download = 'trashee-quote.webm'
+      link.href = url
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      playUiSound('confirm')
+      showToast('Видео сохранено (WebM)')
+    }
+
+    recorderCleanupRef.current = () => {
+      cancelled = true
+      if (rafId) cancelAnimationFrame(rafId)
+      if (recorder.state !== 'inactive') recorder.stop()
+      stream.getTracks().forEach((t) => t.stop())
+    }
+
+    const img = loadedImgRef.current
+    const rgb = loadedRgbRef.current
+    const durationMs = 4000
+    const start = performance.now()
+    setRecording(true)
+
+    drawQuoteFrame(ctx, dim.w, dim.h, track, template, ratio, font, picked, lines, img, rgb, {
+      glowPulse: 0.8,
+      textAlpha: 0,
+      textOffsetY: 14,
+      discAngle: 0
+    })
+    recorder.start()
+
+    const tick = (now: number): void => {
+      if (cancelled) return
+      const elapsed = now - start
+      const fadeProgress = Math.min(1, elapsed / 1100)
+      const eased = 1 - Math.pow(1 - fadeProgress, 3)
+      drawQuoteFrame(ctx, dim.w, dim.h, track, template, ratio, font, picked, lines, img, rgb, {
+        glowPulse: 0.8 + 0.35 * Math.sin(elapsed * 0.003),
+        textAlpha: eased,
+        textOffsetY: (1 - eased) * 14,
+        discAngle: (elapsed / durationMs) * Math.PI * 0.5
+      })
+      if (elapsed >= durationMs) {
+        if (recorder.state !== 'inactive') recorder.stop()
+        return
+      }
+      rafId = requestAnimationFrame(tick)
+    }
+
+    rafId = requestAnimationFrame(tick)
   }
 
   const toggleLine = (i: number): void => {
@@ -375,6 +561,9 @@ export default function QuoteCardDialog({
             <div className="quote-foot">
               <button type="button" className="chip" onClick={onClose}>
                 Закрыть
+              </button>
+              <button type="button" className="chip" onClick={saveWebm} disabled={recording}>
+                {recording ? 'Запись…' : 'Видео (WebM)'}
               </button>
               <button type="button" className="chip" onClick={() => void copyPng()}>
                 Копировать PNG

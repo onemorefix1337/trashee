@@ -21,6 +21,7 @@ type Repeat = 'off' | 'all' | 'one'
 export interface PlayerState {
   queue: Track[]
   index: number
+  history: Track[]
   playing: boolean
   loading: boolean
   position: number
@@ -41,6 +42,34 @@ const PREFETCH_LAST_SECONDS = 45
 
 const MAX_CONSECUTIVE_ERRORS = 3
 const WAVE_REFILL_AT = 2
+const HISTORY_KEY = 'trashee.history.v1'
+const MAX_HISTORY = 50
+
+const readHistory = (): Track[] => {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((item): item is Track => {
+        if (!item || typeof item !== 'object') return false
+        const candidate = item as Partial<Track>
+        return typeof candidate.id === 'string' && typeof candidate.title === 'string'
+      })
+      .slice(0, MAX_HISTORY)
+  } catch {
+    return []
+  }
+}
+
+const persistHistory = (history: Track[]): void => {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history))
+  } catch {
+    /* history just will not be remembered */
+  }
+}
 
 const readVolume = (): number => {
   try {
@@ -120,6 +149,7 @@ export function setSpeed(rate: number): void {
 let state: PlayerState = {
   queue: [],
   index: -1,
+  history: readHistory(),
   playing: false,
   loading: false,
   position: 0,
@@ -174,6 +204,27 @@ export function usePlayer<T>(select: (state: PlayerState) => T): T {
 export const getPlayerState = (): PlayerState => state
 
 export const currentTrack = (s: PlayerState): Track | undefined => s.queue[s.index]
+
+function pushHistory(track: Track): void {
+  if (state.history[0]?.id === track.id) return
+  const nextHistory = [track, ...state.history].slice(0, MAX_HISTORY)
+  persistHistory(nextHistory)
+  set({ history: nextHistory })
+}
+
+export function clearHistory(): void {
+  try {
+    localStorage.removeItem(HISTORY_KEY)
+  } catch {
+    /* ignore */
+  }
+  set({ history: [] })
+}
+
+export function playFromHistory(index: number): void {
+  if (index < 0 || index >= state.history.length) return
+  playTracks(state.history, index)
+}
 
 /** The plan of the shuffled pass in progress. It belongs to one queue, and is made again when the queue is replaced. */
 let shuffleRun: { queue: Track[]; run: ShuffleRun } | null = null
@@ -281,6 +332,7 @@ function maybePrefetch(): void {
 function loadCurrent(): void {
   const track = currentTrack(state)
   if (!track) return
+  pushHistory(track)
   prefetchedFor = null
   set({ position: 0, duration: track.durationMs / 1000, error: null })
   const artist = track.artists?.map((a) => a.name).join(', ') ?? ''
@@ -1015,6 +1067,7 @@ export function resetPlayer(): void {
 export function refreshPlayerFromRust(): void {
   if (!isTauri) return
   void Promise.all([rustAudio.getSnapshot(), rustAudio.getState()]).then(([snap, st]) => {
+    const prevId = currentTrack(state)?.id
     syncingFromRust = true
     try {
       set({
@@ -1034,6 +1087,8 @@ export function refreshPlayerFromRust(): void {
     } finally {
       syncingFromRust = false
     }
+    const cur = currentTrack(state)
+    if (cur && cur.id !== prevId) pushHistory(cur)
   })
 }
 
@@ -1069,14 +1124,18 @@ if (isTauri) {
     maybePrefetch()
   })
   rustAudio.onIndex((idx) => {
+    const prevId = currentTrack(state)?.id
     syncingFromRust = true
     try {
       set({ index: idx, position: 0 })
     } finally {
       syncingFromRust = false
     }
+    const cur = currentTrack(state)
+    if (cur && cur.id !== prevId) pushHistory(cur)
   })
   rustAudio.onSnapshot((snap) => {
+    const prevId = currentTrack(state)?.id
     syncingFromRust = true
     try {
       set({
@@ -1089,6 +1148,8 @@ if (isTauri) {
     } finally {
       syncingFromRust = false
     }
+    const cur = currentTrack(state)
+    if (cur && cur.id !== prevId) pushHistory(cur)
   })
 }
 

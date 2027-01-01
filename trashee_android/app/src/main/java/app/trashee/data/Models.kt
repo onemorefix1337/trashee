@@ -32,6 +32,7 @@ data class Track(
     val coverUri: String?,
     val available: Boolean,
     val explicit: Boolean,
+    val backgroundVideoUri: String? = null,
 ) {
     val artistNames: String get() = artists.joinToString(", ") { it.name }
 }

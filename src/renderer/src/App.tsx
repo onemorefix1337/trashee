@@ -49,6 +49,7 @@ import {
 import { connectMini, useMiniLine, useMiniLook, useMiniVisible } from './store/mini'
 import { connectOffline } from './store/offline'
 import { useSettings } from './store/settings'
+import { getDsp, updateDsp } from './store/dsp'
 import { showToast } from './store/toast'
 import { isTauri, rustHud, rustWindow } from './lib/tauri-bridge'
 import { playUiSound, setSoundscape } from './lib/ui-sounds'
@@ -184,6 +185,7 @@ function useSettingsEffects(): void {
   const listDensity = useSettings((s) => s.listDensity)
   const appIconTheme = useSettings((s) => s.appIconTheme)
   const bgMode = useSettings((s) => s.bgMode)
+  const normalizeVolume = useSettings((s) => s.normalizeVolume)
 
   useEffect(() => {
     void window.api.setQuality(quality)
@@ -232,6 +234,11 @@ function useSettingsEffects(): void {
   }, [closeToTray])
   useEffect(() => setSpeed(speed), [speed])
   useEffect(() => setEqualizer(gains), [gains])
+  useEffect(() => {
+    if (getDsp().normalizeVolume !== normalizeVolume) {
+      updateDsp({ normalizeVolume })
+    }
+  }, [normalizeVolume])
 }
 
 /** Keeps the sync service in step with the setting, and tells paired phones what plays here. */

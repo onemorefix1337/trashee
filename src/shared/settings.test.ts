@@ -96,7 +96,10 @@ test('valid settings survive a round trip', () => {
     weatherMode: 'snow',
     weatherGeoConsent: 'granted',
     weatherCity: 'Москва',
-    newYearTheme: true
+    newYearTheme: true,
+    videoCovers: false,
+    autoDayNight: true,
+    normalizeVolume: true
   }
   assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(saved))), saved)
 })
@@ -154,4 +157,19 @@ test('sidebar order and hidden items are deduplicated and keep player visible', 
   })
   assert.deepEqual(out.sidebarOrder, ['stats', 'search', 'player', 'library'])
   assert.deepEqual(out.sidebarHidden, ['stats'])
+})
+
+test('videoCovers, autoDayNight and normalizeVolume fall back to defaults', () => {
+  assert.equal(DEFAULT_SETTINGS.videoCovers, true)
+  assert.equal(DEFAULT_SETTINGS.autoDayNight, false)
+  assert.equal(DEFAULT_SETTINGS.normalizeVolume, false)
+
+  const sanitized = sanitizeSettings({
+    videoCovers: 'nope',
+    autoDayNight: 1,
+    normalizeVolume: 'yes'
+  })
+  assert.equal(sanitized.videoCovers, true)
+  assert.equal(sanitized.autoDayNight, false)
+  assert.equal(sanitized.normalizeVolume, false)
 })
