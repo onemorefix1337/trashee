@@ -122,6 +122,15 @@ class PlayerEngine(
     /** The sleep timer: off, counting down, or waiting for the current track to end. */
     val sleep: StateFlow<Sleep> = _sleep.asStateFlow()
     private var sleepJob: Job? = null
+    private var retryJob: Job? = null
+    private var waveNextJob: Job? = null
+
+    private fun cancelPendingTransitionJobs() {
+        retryJob?.cancel()
+        retryJob = null
+        waveNextJob?.cancel()
+        waveNextJob = null
+    }
 
 
     private var wave: WaveSession? = null
@@ -225,7 +234,8 @@ class PlayerEngine(
                 consecutiveErrors += 1
                 _ui.update { it.copy(playing = false, loading = false, error = "Не удалось воспроизвести трек") }
                 if (consecutiveErrors < MAX_CONSECUTIVE_ERRORS && player.hasNextMediaItem()) {
-                    scope.launch {
+                    retryJob?.cancel()
+                    retryJob = scope.launch {
                         delay(800)
                         player.seekToNextMediaItem()
                         player.prepare()
@@ -351,6 +361,7 @@ class PlayerEngine(
         val playable = tracks.filter { it.available }
         val start = playable.indexOf(tracks.getOrNull(startIndex))
         if (playable.isEmpty() || start < 0) return
+        cancelPendingTransitionJobs()
         wave = null
         lastTrack = null
         consecutiveErrors = 0
@@ -406,6 +417,7 @@ class PlayerEngine(
     }
 
     fun startWave(seed: String? = null) {
+        cancelPendingTransitionJobs()
         scope.launch {
             _ui.update { it.copy(loading = true, error = null) }
             try {
@@ -507,6 +519,7 @@ class PlayerEngine(
 
     fun toggle() {
         if (player.mediaItemCount == 0) return
+        cancelPendingTransitionJobs()
         if (player.isPlaying) {
             player.pause()
         } else {
@@ -518,10 +531,13 @@ class PlayerEngine(
     fun next() {
         when {
             player.hasNextMediaItem() -> player.seekToNextMediaItem()
-            wave != null -> scope.launch {
-                refillWave()
-                delay(1200)
-                if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+            wave != null -> {
+                waveNextJob?.cancel()
+                waveNextJob = scope.launch {
+                    refillWave()
+                    delay(1200)
+                    if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+                }
             }
             else -> {
                 player.pause()
@@ -542,6 +558,7 @@ class PlayerEngine(
 
     fun jumpTo(index: Int) {
         if (index in 0 until player.mediaItemCount) {
+            cancelPendingTransitionJobs()
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.seekTo(index, 0)
             player.play()
@@ -633,6 +650,7 @@ class PlayerEngine(
 
     fun stop() {
         cancelSleep()
+        cancelPendingTransitionJobs()
         wave = null
         lastTrack = null
         player.stop()

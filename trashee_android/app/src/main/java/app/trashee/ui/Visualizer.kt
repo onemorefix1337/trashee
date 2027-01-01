@@ -1,6 +1,6 @@
 package app.trashee.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
@@ -58,19 +59,26 @@ fun SpectrumBars(read: () -> FloatArray?, playing: Boolean, modifier: Modifier =
         }
     }
 
-    Canvas(modifier.fillMaxSize()) {
-        @Suppress("UNUSED_EXPRESSION") frame // reading it here redraws the canvas on every step
-        val step = size.width / SPECTRUM_BANDS
-        val barWidth = step * 0.62f
-        val corner = CornerRadius(barWidth / 2)
-        val minimum = 3.dp.toPx()
-        // All bars are one shape with one gradient: one draw call instead of one per bar.
-        path.rewind()
-        for (i in levels.indices) {
-            val height = (levels[i] * size.height * 0.95f).coerceAtLeast(minimum)
-            val left = i * step + (step - barWidth) / 2
-            path.addRoundRect(RoundRect(left, size.height - height, left + barWidth, size.height, corner))
-        }
-        drawPath(path, Brush.verticalGradient(listOf(accent.copy(alpha = 0.6f), Color.Transparent)))
-    }
+    Spacer(
+        modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.6f), Color.Transparent))
+                val step = size.width / SPECTRUM_BANDS
+                val barWidth = step * 0.62f
+                val corner = CornerRadius(barWidth / 2)
+                val minimum = 3.dp.toPx()
+                onDrawBehind {
+                    @Suppress("UNUSED_EXPRESSION") frame // reading it here redraws the canvas on every step
+                    // All bars are one shape with one gradient: one draw call instead of one per bar.
+                    path.rewind()
+                    for (i in levels.indices) {
+                        val height = (levels[i] * size.height * 0.95f).coerceAtLeast(minimum)
+                        val left = i * step + (step - barWidth) / 2
+                        path.addRoundRect(RoundRect(left, size.height - height, left + barWidth, size.height, corner))
+                    }
+                    drawPath(path, brush)
+                }
+            },
+    )
 }

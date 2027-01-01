@@ -23,6 +23,8 @@ import app.trashee.ui.AppRoot
 import app.trashee.ui.LocalApp
 import com.google.common.util.concurrent.ListenableFuture
 
+private val URL_REGEX = Regex("(?:https?|trashee)://\\S+", RegexOption.IGNORE_CASE)
+
 class MainActivity : ComponentActivity() {
     private var controller: ListenableFuture<MediaController>? = null
 
@@ -63,7 +65,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return
         // A shared text is often a sentence with the link somewhere inside it.
-        val url = Regex("(?:https?|trashee)://\\S+", RegexOption.IGNORE_CASE).find(text)?.value ?: text
+        val url = URL_REGEX.find(text)?.value ?: text
         parseYandexLink(url)?.let { (application as TrasheeApp).incomingLink.value = it }
     }
 

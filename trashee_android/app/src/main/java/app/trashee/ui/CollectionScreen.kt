@@ -28,7 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +43,8 @@ import app.trashee.data.Toasts
 import app.trashee.data.Track
 import app.trashee.data.key
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val TOP_TRACKS = 10
@@ -66,7 +68,9 @@ fun CollectionScreen(ref: CollectionRef, padding: PaddingValues) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    val ui by app.engine.ui.collectAsState()
+    val active by remember(app.engine) {
+        app.engine.ui.map { ActiveTrack(it.track?.id, it.playing) }.distinctUntilChanged()
+    }.collectAsState(initial = app.engine.ui.value.let { ActiveTrack(it.track?.id, it.playing) })
     val pins by app.repo.pins.collectAsState()
     val scope = rememberCoroutineScope()
     var attempt by remember { mutableIntStateOf(0) }
@@ -100,11 +104,12 @@ fun CollectionScreen(ref: CollectionRef, padding: PaddingValues) {
                         val accent = LocalAccent.current
                         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
-                                Modifier.drawBehind {
-                                    drawCircle(
-                                        Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent)),
-                                        radius = size.width * 0.78f,
-                                    )
+                                Modifier.drawWithCache {
+                                    val brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent))
+                                    val radius = size.width * 0.78f
+                                    onDrawBehind {
+                                        drawCircle(brush, radius = radius)
+                                    }
                                 },
                             ) {
                                 Cover(data.coverUri, Modifier.size(220.dp), size = "400x400", radius = 24.dp, round = isArtist)
@@ -135,10 +140,10 @@ fun CollectionScreen(ref: CollectionRef, padding: PaddingValues) {
                         }
                     }
                     if (isArtist && data.tracks.isNotEmpty()) item { SectionTitle("Популярное", Modifier.padding(top = 8.dp)) }
-                    itemsIndexed(tracks, key = { i, t -> "${t.id}#$i" }) { index, track ->
+                    itemsIndexed(tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { index, track ->
                         TrackRow(
-                            track, index, active = ui.track?.id == track.id, playing = ui.playing,
-                            onClick = { app.engine.playTracks(data.tracks, data.tracks.indexOf(track)) },
+                            track, index, active = active.id == track.id, playing = active.playing,
+                            onClick = { app.engine.playTracks(data.tracks, index) },
                             trailing = { LikeButton(track, iconSize = 22.dp, box = 40.dp) },
                         )
                     }
@@ -153,7 +158,7 @@ fun CollectionScreen(ref: CollectionRef, padding: PaddingValues) {
                         item { Spacer(Modifier.height(12.dp)); SectionTitle("Альбомы и релизы") }
                         item {
                             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                itemsIndexed(data.albums, key = { index, a -> "${a.id}#$index" }) { index, album ->
+                                itemsIndexed(data.albums, key = { _, a -> a.id }, contentType = { _, _ -> "album" }) { index, album ->
                                     CoverCard(
                                         album.coverUri, album.title,
                                         listOfNotNull(album.year?.toString(), album.kind).joinToString(" · "),
@@ -173,7 +178,9 @@ fun CollectionScreen(ref: CollectionRef, padding: PaddingValues) {
 fun SimilarScreen(seed: Track, padding: PaddingValues) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val ui by app.engine.ui.collectAsState()
+    val active by remember(app.engine) {
+        app.engine.ui.map { ActiveTrack(it.track?.id, it.playing) }.distinctUntilChanged()
+    }.collectAsState(initial = app.engine.ui.value.let { ActiveTrack(it.track?.id, it.playing) })
     var attempt by remember { mutableIntStateOf(0) }
     var load by remember(seed.id, attempt) { mutableStateOf<Load<List<Track>>>(Load.Loading) }
     LaunchedEffect(seed.id, attempt) {
@@ -199,9 +206,9 @@ fun SimilarScreen(seed: Track, padding: PaddingValues) {
                 } else {
                     LazyColumn(contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, padding.calculateBottomPadding() + 16.dp)) {
                         item { PlayAllRow({ app.engine.playTracks(tracks, 0) }, { app.engine.playTracks(tracks.shuffled(), 0) }) }
-                        itemsIndexed(tracks, key = { i, t -> "${t.id}#$i" }) { index, track ->
+                        itemsIndexed(tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { index, track ->
                             TrackRow(
-                                track, index, active = ui.track?.id == track.id, playing = ui.playing,
+                                track, index, active = active.id == track.id, playing = active.playing,
                                 onClick = { app.engine.playTracks(tracks, index) },
                                 trailing = { LikeButton(track, iconSize = 22.dp, box = 40.dp) },
                             )

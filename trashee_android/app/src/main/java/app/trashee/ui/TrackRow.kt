@@ -30,21 +30,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.trashee.data.Track
 
+internal data class ActiveTrack(val id: String?, val playing: Boolean)
+
+private val EQ_DURATIONS = intArrayOf(420, 560, 480)
+
 /** Three bars that dance while the track plays. */
 @Composable
 fun EqualizerBars(playing: Boolean, modifier: Modifier = Modifier) {
     val accent = LocalAccent.current
-    val transition = rememberInfiniteTransition(label = "eq")
-    val heights = listOf(420, 560, 480).mapIndexed { i, duration ->
-        transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(duration), RepeatMode.Reverse), label = "bar$i")
+    val barScales: List<Float> = if (playing) {
+        val transition = rememberInfiniteTransition(label = "eq")
+        EQ_DURATIONS.mapIndexed { i, duration ->
+            transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(duration), RepeatMode.Reverse), label = "bar$i").value
+        }
+    } else {
+        emptyList()
     }
     Row(modifier.height(16.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
-        heights.forEach { h ->
+        for (i in EQ_DURATIONS.indices) {
+            val scale = if (playing) barScales[i] else 0.25f
             Box(
                 Modifier
                     .width(3.dp)
                     .height(16.dp)
-                    .graphicsLayer { scaleY = if (playing) h.value else 0.25f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
+                    .graphicsLayer { scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
                     .clip(RoundedCornerShape(2.dp))
                     .background(accent),
             )

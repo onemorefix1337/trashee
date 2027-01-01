@@ -113,9 +113,17 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
 
   const settled = outcome?.query === query
   const artists = outcome?.artists ?? []
-  const tracks = outcome?.tracks ?? []
+  const tracks = useMemo(() => outcome?.tracks ?? [], [outcome?.tracks])
   const hasAnyResult = artists.length > 0 || tracks.length > 0
   const loading = query !== '' && !settled && !link
+  const chartActiveIndex = useMemo(
+    () => chart.findIndex((t) => t.id === playingId),
+    [chart, playingId]
+  )
+  const tracksActiveIndex = useMemo(
+    () => tracks.findIndex((t) => t.id === playingId),
+    [tracks, playingId]
+  )
 
   return (
     <div className="page">
@@ -177,7 +185,7 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
             <TrackList
               tracks={chart}
               onPlay={(i) => playTracks(chart, i)}
-              activeIndex={chart.findIndex((t) => t.id === playingId)}
+              activeIndex={chartActiveIndex}
               enablePreview
             />
           </motion.div>
@@ -238,7 +246,7 @@ export default function SearchPage({ focusSignal }: { focusSignal: number }): JS
                 <TrackList
                   tracks={tracks}
                   onPlay={(i) => playTracks(tracks, i)}
-                  activeIndex={tracks.findIndex((t) => t.id === playingId)}
+                  activeIndex={tracksActiveIndex}
                   enablePreview
                 />
               </section>

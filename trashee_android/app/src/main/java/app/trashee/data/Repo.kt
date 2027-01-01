@@ -94,7 +94,9 @@ class Repo(context: Context, private val scope: CoroutineScope) {
     val libraryFailed: StateFlow<Boolean> = _libraryFailed.asStateFlow()
 
     private var loginJob: Job? = null
-    private val lyricsCache = LinkedHashMap<String, Lyrics>()
+    private val lyricsCache = object : LinkedHashMap<String, Lyrics>(60, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lyrics>?): Boolean = size > 60
+    }
 
     fun setQuality(value: Quality) {
         _quality.value = value
@@ -341,7 +343,7 @@ class Repo(context: Context, private val scope: CoroutineScope) {
     }
 
     suspend fun lyrics(track: Track): Lyrics {
-        lyricsCache[track.id]?.let { return it }
+        synchronized(lyricsCache) { lyricsCache[track.id] }?.let { return it }
         // A saved collection brought its lyrics along, so they work without a connection.
         offline?.lyricsOf(track.id)?.takeIf { it.source != null || it.instrumental }?.let { return it }
         val query = LyricsQuery(
@@ -353,10 +355,7 @@ class Repo(context: Context, private val scope: CoroutineScope) {
         )
         val client = api ?: error("Не выполнен вход")
         val found = resolveLyrics(query, { client.lyrics(track.id) }, OPEN_SOURCES)
-        synchronized(lyricsCache) {
-            lyricsCache[track.id] = found
-            if (lyricsCache.size > 60) lyricsCache.remove(lyricsCache.keys.first())
-        }
+        synchronized(lyricsCache) { lyricsCache[track.id] = found }
         return found
     }
 }

@@ -52,7 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -93,7 +93,7 @@ private fun QueuePanel() {
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { if (ui.index > 0) listState.scrollToItem((ui.index - 1).coerceAtLeast(0)) }
     LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 4.dp), modifier = Modifier.fillMaxSize()) {
-        itemsIndexed(ui.queue, key = { i, t -> "${t.id}#$i" }) { index, track ->
+        itemsIndexed(ui.queue, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { index, track ->
             TrackRow(
                 track, index = 0, active = index == ui.index, playing = ui.playing,
                 onClick = { engine.jumpTo(index) },
@@ -193,11 +193,16 @@ fun PlayerScreen() {
                                 Modifier
                                     .size(side)
                                     .graphicsLayer { scaleX = scale; scaleY = scale }
-                                    .drawBehind {
-                                        drawCircle(
-                                            Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent), center = center, radius = this.size.width * 0.8f),
-                                            radius = this.size.width * 0.8f,
+                                    .drawWithCache {
+                                        val radius = size.width * 0.8f
+                                        val brush = Brush.radialGradient(
+                                            listOf(accent.copy(alpha = 0.35f), Color.Transparent),
+                                            center = Offset(size.width / 2f, size.height / 2f),
+                                            radius = radius,
                                         )
+                                        onDrawBehind {
+                                            drawCircle(brush, radius = radius)
+                                        }
                                     },
                             ) {
                                 // A new track's cover grows in over the old one as it fades away.
@@ -285,11 +290,12 @@ fun PlayerScreen() {
                 Box(
                     Modifier
                         .size(76.dp)
-                        .drawBehind {
-                            drawCircle(
-                                Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent)),
-                                radius = this.size.width * 0.78f,
-                            )
+                        .drawWithCache {
+                            val radius = this.size.width * 0.78f
+                            val brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent))
+                            onDrawBehind {
+                                drawCircle(brush, radius = radius)
+                            }
                         }
                         .clip(CircleShape)
                         .background(Brush.radialGradient(listOf(Color.White, accent)))

@@ -1,5 +1,5 @@
 use crate::decrypt::decrypt_encraw;
-use crate::dsp::{DspProcessor, DspSettings};
+use crate::dsp::{DspProcessor, DspSettings, PreparedDsp};
 use crate::fallback::FallbackManager;
 use crate::storage::{
     app_data_dir, cache_dir, codec_to_ext, evict_stream_cache, find_cached_track,
@@ -15,7 +15,7 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
@@ -150,12 +150,29 @@ fn load_dsp_settings() -> DspSettings {
         .unwrap_or_default()
 }
 
+static CACHE_LIMIT_BYTES: AtomicU64 = AtomicU64::new(0);
+
 fn load_cache_limit_bytes() -> u64 {
     fs::read_to_string(cache_limit_path())
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok())
         .map(|mb| mb.clamp(128, 16_384) * 1024 * 1024)
         .unwrap_or(STREAM_CACHE_LIMIT)
+}
+
+fn cached_limit_bytes() -> u64 {
+    let cur = CACHE_LIMIT_BYTES.load(Ordering::Relaxed);
+    if cur != 0 {
+        return cur;
+    }
+    let loaded = load_cache_limit_bytes();
+    CACHE_LIMIT_BYTES.store(loaded, Ordering::Relaxed);
+    loaded
+}
+
+fn proxy_http_client() -> &'static reqwest::Client {
+    static PROXY_HTTP: OnceLock<reqwest::Client> = OnceLock::new();
+    PROXY_HTTP.get_or_init(crate::yandex::build_system_proxy_http_client)
 }
 
 struct EqSpectrumSource<S> {
@@ -166,7 +183,7 @@ struct EqSpectrumSource<S> {
     eq_shared: Arc<RwLock<SharedEq>>,
     dsp_shared: Arc<RwLock<SharedDsp>>,
     dsp: DspProcessor,
-    dsp_cfg: DspSettings,
+    dsp_prepared: PreparedDsp,
     local_eq_gen: u64,
     local_dsp_gen: u64,
     coeffs: [BiquadCoeffs; 10],
@@ -206,7 +223,7 @@ where
             eq_shared,
             dsp_shared,
             dsp: DspProcessor::new(sample_rate),
-            dsp_cfg: DspSettings::default(),
+            dsp_prepared: PreparedDsp::default(),
             local_eq_gen: u64::MAX,
             local_dsp_gen: u64::MAX,
             coeffs: [BiquadCoeffs::bypass(); 10],
@@ -242,7 +259,8 @@ where
         if let Ok(shared) = self.dsp_shared.try_read() {
             if shared.generation != self.local_dsp_gen {
                 self.local_dsp_gen = shared.generation;
-                self.dsp_cfg = shared.settings.clone();
+                self.dsp_prepared =
+                    PreparedDsp::from_settings(&shared.settings, self.sample_rate as f32);
             }
         }
     }
@@ -315,7 +333,9 @@ where
             let r_raw = self.inner.next().unwrap_or(l_raw);
             let l_eq = self.apply_eq(0, l_raw);
             let r_eq = self.apply_eq(1, r_raw);
-            let (mut l_out, mut r_out) = self.dsp.process_stereo(l_eq, r_eq, &self.dsp_cfg);
+            let (mut l_out, mut r_out) =
+                self.dsp
+                    .process_stereo_prepared(l_eq, r_eq, &self.dsp_prepared);
             let cf = self.crossfade_gain();
             l_out = (l_out * cf).clamp(-1.0, 1.0);
             r_out = (r_out * cf).clamp(-1.0, 1.0);
@@ -328,7 +348,9 @@ where
 
         let sample = self.inner.next()?;
         let eq = self.apply_eq(self.ch_idx, sample);
-        let (proc_out, _) = self.dsp.process_stereo(eq, eq, &self.dsp_cfg);
+        let (proc_out, _) = self
+            .dsp
+            .process_stereo_prepared(eq, eq, &self.dsp_prepared);
         let out = (proc_out * self.crossfade_gain()).clamp(-1.0, 1.0);
 
         self.mono_acc += out;
@@ -469,6 +491,7 @@ impl NativeAudioEngine {
             let mut has_active_track = false;
             let mut fade_gain: f32 = 1.0;
             let mut last_tick = std::time::Instant::now();
+            let mut last_pos_emit = std::time::Instant::now();
             let mut last_vis = std::time::Instant::now();
             let mut planner = FftPlanner::<f32>::new();
             let fft = planner.plan_fft_forward(FFT_SIZE);
@@ -584,15 +607,18 @@ impl NativeAudioEngine {
                                             new_sink.play();
                                             sink = Some(new_sink);
                                             has_active_track = true;
-                                            let mut st = t_state.write().unwrap();
-                                            st.track_id = Some(track_id);
-                                            st.playing = true;
-                                            st.loading = false;
-                                            st.position = 0.0;
-                                            st.duration = actual_dur;
-                                            st.error = None;
-                                            st.is_bypassed = is_bypassed;
-                                            let _ = t_app.emit("player:state", st.clone());
+                                            let snapshot = {
+                                                let mut st = t_state.write().unwrap();
+                                                st.track_id = Some(track_id);
+                                                st.playing = true;
+                                                st.loading = false;
+                                                st.position = 0.0;
+                                                st.duration = actual_dur;
+                                                st.error = None;
+                                                st.is_bypassed = is_bypassed;
+                                                st.clone()
+                                            };
+                                            let _ = t_app.emit("player:state", snapshot);
                                         }
                                     }
                                     Err(e) => {
@@ -604,11 +630,14 @@ impl NativeAudioEngine {
                                         }
                                         incoming_fade = None;
                                         has_active_track = false;
-                                        let mut st = t_state.write().unwrap();
-                                        st.playing = false;
-                                        st.loading = false;
-                                        st.error = Some(format!("Ошибка декодирования: {e}"));
-                                        let _ = t_app.emit("player:state", st.clone());
+                                        let snapshot = {
+                                            let mut st = t_state.write().unwrap();
+                                            st.playing = false;
+                                            st.loading = false;
+                                            st.error = Some(format!("Ошибка декодирования: {e}"));
+                                            st.clone()
+                                        };
+                                        let _ = t_app.emit("player:state", snapshot);
                                     }
                                 },
                                 Err(e) => {
@@ -620,11 +649,14 @@ impl NativeAudioEngine {
                                     }
                                     incoming_fade = None;
                                     has_active_track = false;
-                                    let mut st = t_state.write().unwrap();
-                                    st.playing = false;
-                                    st.loading = false;
-                                    st.error = Some(format!("Файл не найден: {e}"));
-                                    let _ = t_app.emit("player:state", st.clone());
+                                    let snapshot = {
+                                        let mut st = t_state.write().unwrap();
+                                        st.playing = false;
+                                        st.loading = false;
+                                        st.error = Some(format!("Файл не найден: {e}"));
+                                        st.clone()
+                                    };
+                                    let _ = t_app.emit("player:state", snapshot);
                                 }
                             }
                         }
@@ -638,16 +670,22 @@ impl NativeAudioEngine {
                                 s.set_volume(vol * fade_gain);
                                 s.pause();
                             }
-                            let mut st = t_state.write().unwrap();
-                            st.playing = false;
-                            let _ = t_app.emit("player:state", st.clone());
+                            let snapshot = {
+                                let mut st = t_state.write().unwrap();
+                                st.playing = false;
+                                st.clone()
+                            };
+                            let _ = t_app.emit("player:state", snapshot);
                         }
                         AudioCmd::Resume => {
                             if let Some(ref s) = sink {
                                 s.play();
-                                let mut st = t_state.write().unwrap();
-                                st.playing = true;
-                                let _ = t_app.emit("player:state", st.clone());
+                                let snapshot = {
+                                    let mut st = t_state.write().unwrap();
+                                    st.playing = true;
+                                    st.clone()
+                                };
+                                let _ = t_app.emit("player:state", snapshot);
                             }
                         }
                         AudioCmd::Stop => {
@@ -659,11 +697,14 @@ impl NativeAudioEngine {
                                 s.stop();
                             }
                             has_active_track = false;
-                            let mut st = t_state.write().unwrap();
-                            st.playing = false;
-                            st.loading = false;
-                            st.position = 0.0;
-                            let _ = t_app.emit("player:state", st.clone());
+                            let snapshot = {
+                                let mut st = t_state.write().unwrap();
+                                st.playing = false;
+                                st.loading = false;
+                                st.position = 0.0;
+                                st.clone()
+                            };
+                            let _ = t_app.emit("player:state", snapshot);
                         }
                         AudioCmd::CancelForNext => {
                             if let Some((old, _, _)) = outgoing_sink.take() {
@@ -685,9 +726,12 @@ impl NativeAudioEngine {
                                 s.set_volume(vol * fade_gain);
                                 let target = Duration::from_secs_f64(sec.max(0.0));
                                 if s.try_seek(target).is_ok() {
-                                    let mut st = t_state.write().unwrap();
-                                    st.position = sec.max(0.0);
-                                    let _ = t_app.emit("player:state", st.clone());
+                                    let snapshot = {
+                                        let mut st = t_state.write().unwrap();
+                                        st.position = sec.max(0.0);
+                                        st.clone()
+                                    };
+                                    let _ = t_app.emit("player:state", snapshot);
                                 }
                             }
                         }
@@ -701,9 +745,12 @@ impl NativeAudioEngine {
                                 let out_gain = (t * std::f32::consts::FRAC_PI_2).cos();
                                 old.set_volume(clamped * fade_gain * out_gain);
                             }
-                            let mut st = t_state.write().unwrap();
-                            st.volume = clamped;
-                            let _ = t_app.emit("player:state", st.clone());
+                            let snapshot = {
+                                let mut st = t_state.write().unwrap();
+                                st.volume = clamped;
+                                st.clone()
+                            };
+                            let _ = t_app.emit("player:state", snapshot);
                         }
                         AudioCmd::SetFadeGain(gain) => {
                             fade_gain = gain.clamp(0.0, 1.0);
@@ -722,9 +769,12 @@ impl NativeAudioEngine {
                             if let Some(ref s) = sink {
                                 s.set_speed(clamped);
                             }
-                            let mut st = t_state.write().unwrap();
-                            st.speed = clamped;
-                            let _ = t_app.emit("player:state", st.clone());
+                            let snapshot = {
+                                let mut st = t_state.write().unwrap();
+                                st.speed = clamped;
+                                st.clone()
+                            };
+                            let _ = t_app.emit("player:state", snapshot);
                         }
                         AudioCmd::PlayPreview {
                             path,
@@ -868,7 +918,7 @@ impl NativeAudioEngine {
                             && cur_pos >= dur - (crossfade_sec as f64);
                         if s.empty() || early_trigger {
                             has_active_track = false;
-                            {
+                            let snapshot = {
                                 let mut st = t_state.write().unwrap();
                                 if early_trigger {
                                     st.position = cur_pos;
@@ -877,8 +927,9 @@ impl NativeAudioEngine {
                                     st.position = st.duration;
                                 }
                                 st.ended_seq += 1;
-                                let _ = t_app.emit("player:state", st.clone());
-                            }
+                                st.clone()
+                            };
+                            let _ = t_app.emit("player:state", snapshot);
                             if let Ok(cb) = t_ended_cb.read() {
                                 if let Some(ref f) = *cb {
                                     f(early_trigger);
@@ -886,9 +937,14 @@ impl NativeAudioEngine {
                             }
                         } else if !s.is_paused() {
                             let pos = cur_pos;
-                            let mut st = t_state.write().unwrap();
-                            st.position = pos;
-                            let _ = t_app.emit("player:position", pos);
+                            {
+                                let mut st = t_state.write().unwrap();
+                                st.position = pos;
+                            }
+                            if last_pos_emit.elapsed() >= Duration::from_millis(250) {
+                                last_pos_emit = std::time::Instant::now();
+                                let _ = t_app.emit("player:position", pos);
+                            }
                         }
                     }
                 }
@@ -909,10 +965,10 @@ impl NativeAudioEngine {
                             }
                         }
                         fft.process(&mut fft_buf);
-                        let mut bars = Vec::with_capacity(SPEC_BARS);
+                        let mut bars = [0u8; SPEC_BARS];
                         let first_bin = 2.0_f32;
                         let last_bin = 300.0_f32;
-                        for i in 0..SPEC_BARS {
+                        for (i, bar) in bars.iter_mut().enumerate() {
                             let lo = (first_bin * (last_bin / first_bin).powf(i as f32 / SPEC_BARS as f32)).round() as usize;
                             let hi = ((first_bin * (last_bin / first_bin).powf((i + 1) as f32 / SPEC_BARS as f32)).round() as usize)
                                 .max(lo + 1)
@@ -926,11 +982,11 @@ impl NativeAudioEngine {
                             let db_norm = ((20.0 * (avg + 1e-6).log10() + 70.0) / 55.0).clamp(0.0, 1.0);
                             let boosted = (db_norm * (1.0 + (i as f32 / SPEC_BARS as f32) * 0.9)).min(1.0).powf(1.25);
                             smoothed[i] = boosted.max(smoothed[i] * 0.85);
-                            bars.push((smoothed[i] * 255.0).round() as u8);
+                            *bar = (smoothed[i] * 255.0).round() as u8;
                         }
                         if let Ok(targets) = t_vis_targets.read() {
                             for target in targets.iter() {
-                                let _ = t_app.emit_to(target.as_str(), "player:spectrum", &bars);
+                                let _ = t_app.emit_to(target.as_str(), "player:spectrum", &bars[..]);
                             }
                         }
                     }
@@ -1054,13 +1110,14 @@ impl NativeAudioEngine {
     }
 
     pub fn get_cache_limit_mb(&self) -> u64 {
-        load_cache_limit_bytes() / (1024 * 1024)
+        cached_limit_bytes() / (1024 * 1024)
     }
 
     pub fn set_cache_limit_mb(&self, mb: u64) -> u64 {
         let clamped = mb.clamp(128, 16_384);
-        let _ = fs::write(cache_limit_path(), clamped.to_string());
         let bytes = clamped * 1024 * 1024;
+        CACHE_LIMIT_BYTES.store(bytes, Ordering::Relaxed);
+        let _ = fs::write(cache_limit_path(), clamped.to_string());
         std::thread::spawn(move || evict_stream_cache(bytes));
         clamped
     }
@@ -1169,15 +1226,18 @@ impl NativeAudioEngine {
         }
         let q = self.get_quality();
         if !overlap {
-            let mut st = self.state.write().unwrap();
-            st.track_id = Some(track_id.clone());
-            st.loading = true;
-            st.playing = false;
-            st.position = 0.0;
-            st.duration = duration_ms as f64 / 1000.0;
-            st.error = None;
-            st.is_bypassed = !available || fallback.is_uncensored(&track_id);
-            let _ = app.emit("player:state", st.clone());
+            let snapshot = {
+                let mut st = self.state.write().unwrap();
+                st.track_id = Some(track_id.clone());
+                st.loading = true;
+                st.playing = false;
+                st.position = 0.0;
+                st.duration = duration_ms as f64 / 1000.0;
+                st.error = None;
+                st.is_bypassed = !available || fallback.is_uncensored(&track_id);
+                st.clone()
+            };
+            let _ = app.emit("player:state", snapshot);
         }
 
         let explicit_wanted = !available
@@ -1252,11 +1312,14 @@ impl NativeAudioEngine {
                 Ok(())
             }
             Err(err) => {
-                let mut st = self.state.write().unwrap();
-                st.loading = false;
-                st.playing = false;
-                st.error = Some(err.clone());
-                let _ = app.emit("player:state", st.clone());
+                let snapshot = {
+                    let mut st = self.state.write().unwrap();
+                    st.loading = false;
+                    st.playing = false;
+                    st.error = Some(err.clone());
+                    st.clone()
+                };
+                let _ = app.emit("player:state", snapshot);
                 Err(err)
             }
         }
@@ -1280,31 +1343,25 @@ impl NativeAudioEngine {
         quality: Quality,
     ) -> Result<PathBuf, String> {
         let client = client.ok_or_else(|| "Не выполнен вход".to_string())?;
-        let mut infos = Vec::new();
-        if let Ok(raw) = client.file_info(track_id, quality, "raw").await {
-            infos.push(raw);
-        }
-        if infos.is_empty() {
-            match client.file_info(track_id, quality, "encraw").await {
-                Ok(enc) => infos.push(enc),
-                Err(e) => return Err(e.message),
-            }
-        } else if let Ok(enc) = client.file_info(track_id, quality, "encraw").await {
-            infos.push(enc);
-        }
-
         let dir = cache_dir("stream");
-        let proxy_http = crate::yandex::build_system_proxy_http_client();
-        let clients = [&client.http, &proxy_http];
+        let proxy_http = proxy_http_client();
+        let clients = [&client.http, proxy_http];
         let mut last_err = "Ошибка загрузки трека".to_string();
 
-        for http in clients {
-            for info in &infos {
-                let urls = if info.urls.is_empty() {
-                    std::slice::from_ref(&info.url)
-                } else {
-                    info.urls.as_slice()
-                };
+        for transport in ["raw", "encraw"] {
+            let info = match client.file_info(track_id, quality, transport).await {
+                Ok(info) => info,
+                Err(e) => {
+                    last_err = e.message;
+                    continue;
+                }
+            };
+            let urls = if info.urls.is_empty() {
+                std::slice::from_ref(&info.url)
+            } else {
+                info.urls.as_slice()
+            };
+            for http in clients {
                 for url in urls {
                     let res = match http.get(url).send().await {
                         Ok(r) => r,
@@ -1317,24 +1374,39 @@ impl NativeAudioEngine {
                         last_err = format!("Сервер трека вернул {}", res.status());
                         continue;
                     }
-                    let mut bytes = match res.bytes().await {
-                        Ok(b) => b.to_vec(),
+                    let raw_bytes = match res.bytes().await {
+                        Ok(b) => b,
                         Err(e) => {
                             last_err = format!("Ошибка чтения потока: {e}");
                             continue;
                         }
                     };
-                    if info.transport == "encraw" {
+                    let decrypted = if info.transport == "encraw" {
                         if let Some(ref key) = info.key {
-                            decrypt_encraw(key, &mut bytes)?;
+                            let mut buf = raw_bytes.to_vec();
+                            decrypt_encraw(key, &mut buf)?;
+                            Some(buf)
+                        } else {
+                            None
                         }
-                    }
+                    } else {
+                        None
+                    };
                     let ext = codec_to_ext(&info.codec);
                     let target = dir.join(format!("{track_id}-{}.{ext}", quality.as_str()));
                     let tmp = dir.join(format!("{track_id}-{}.{ext}.part", quality.as_str()));
-                    fs::write(&tmp, &bytes).map_err(|e| format!("Ошибка записи кэша: {e}"))?;
-                    fs::rename(&tmp, &target).map_err(|e| format!("Ошибка сохранения кэша: {e}"))?;
-                    tokio::task::spawn_blocking(|| evict_stream_cache(load_cache_limit_bytes()));
+                    let tmp_c = tmp.clone();
+                    let target_c = target.clone();
+                    tokio::task::spawn_blocking(move || -> Result<(), String> {
+                        let data: &[u8] = decrypted.as_deref().unwrap_or(raw_bytes.as_ref());
+                        fs::write(&tmp_c, data).map_err(|e| format!("Ошибка записи кэша: {e}"))?;
+                        fs::rename(&tmp_c, &target_c)
+                            .map_err(|e| format!("Ошибка сохранения кэша: {e}"))?;
+                        Ok(())
+                    })
+                    .await
+                    .map_err(|e| format!("Ошибка задачи записи кэша: {e}"))??;
+                    tokio::task::spawn_blocking(|| evict_stream_cache(cached_limit_bytes()));
                     return Ok(target);
                 }
             }
@@ -1417,8 +1489,14 @@ impl NativeAudioEngine {
             Self::emit_fallback_status(app, track_id, "done");
             return Err(format!("Fallback file too small: {}", bytes.len()));
         }
-        fs::write(&tmp, &bytes).map_err(|e| format!("Write error: {e}"))?;
-        fs::rename(&tmp, &target).map_err(|e| format!("Rename error: {e}"))?;
+        let target_c = target.clone();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            fs::write(&tmp, &bytes).map_err(|e| format!("Write error: {e}"))?;
+            fs::rename(&tmp, &target_c).map_err(|e| format!("Rename error: {e}"))?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("Write task error: {e}"))??;
         Self::emit_fallback_status(app, track_id, "done");
         Ok(target)
     }

@@ -49,6 +49,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,8 +70,10 @@ import app.trashee.data.Toasts
 fun AppRoot() {
     val app = LocalApp.current
     val session by app.repo.session.collectAsState()
-    val ui by app.engine.ui.collectAsState()
-    val accent = rememberAccent(ui.track?.coverUri)
+    val coverUri by remember(app.engine) {
+        app.engine.ui.map { it.track?.coverUri }.distinctUntilChanged()
+    }.collectAsState(initial = app.engine.ui.value.track?.coverUri)
+    val accent = rememberAccent(coverUri)
     val update by app.updater.state.collectAsState()
     // The app blurs behind the update dialog (Android 12 and newer; older versions just dim it).
     val blur by animateDpAsState(if (update.showsDialog()) 18.dp else 0.dp, tween(300), label = "blur")
@@ -167,9 +171,11 @@ private fun TabBar(selected: Route, onSelect: (Route) -> Unit) {
 private fun MainShell() {
     val app = LocalApp.current
     val nav = remember { Nav() }
-    val ui by app.engine.ui.collectAsState()
+    val shellState by remember(app.engine) {
+        app.engine.ui.map { (it.track != null) to it.playing }.distinctUntilChanged()
+    }.collectAsState(initial = app.engine.ui.value.let { (it.track != null) to it.playing })
     val snackbar = remember { SnackbarHostState() }
-    val hasTrack = ui.track != null
+    val (hasTrack, playing) = shellState
 
     LaunchedEffect(Unit) {
         Toasts.events.collect { toast ->
@@ -204,7 +210,7 @@ private fun MainShell() {
 
     CompositionLocalProvider(LocalNav provides nav) {
         Box(Modifier.fillMaxSize()) {
-            Ambient(ui.playing, animate = !nav.playerOpen)
+            Ambient(playing, animate = !nav.playerOpen)
 
             AnimatedContent(
                 targetState = nav.current,

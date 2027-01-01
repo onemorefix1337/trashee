@@ -378,9 +378,9 @@ class YandexClient(private val token: String, private val http: OkHttpClient = s
                 missing += index to if (album != null) "$id:$album" else id
             }
         }
-        missing.chunked(TRACKS_PER_REQUEST).forEach { batch ->
-            val loaded = tracks(batch.map { it.second }).associateBy { it.id }
-            batch.forEach { (index, id) -> resolved[index] = loaded[id.substringBefore(':')] }
+        if (missing.isNotEmpty()) {
+            val loaded = tracks(missing.map { it.second }).associateBy { it.id }
+            missing.forEach { (index, id) -> resolved[index] = loaded[id.substringBefore(':')] }
         }
         return resolved.filterNotNull()
     }

@@ -6,7 +6,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -19,7 +22,9 @@ import kotlinx.coroutines.launch
 fun LikeButton(track: Track, modifier: Modifier = Modifier, iconSize: Dp = 24.dp, box: Dp = 44.dp) {
     val repo = LocalApp.current.repo
     val scope = rememberCoroutineScope()
-    val liked = track.id in repo.likedIds.collectAsState().value
+    val liked by remember(repo, track.id) {
+        repo.likedIds.map { track.id in it }.distinctUntilChanged()
+    }.collectAsState(initial = track.id in repo.likedIds.value)
     // A little pop when the heart fills.
     val pop by animateFloatAsState(
         if (liked) 1f else 0.85f,

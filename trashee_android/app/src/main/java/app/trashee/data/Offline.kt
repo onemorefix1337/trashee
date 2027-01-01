@@ -109,7 +109,7 @@ class OfflineLibrary(
         emptyMap()
     }
 
-    private fun persist() {
+    private suspend fun persist() = withContext(Dispatchers.IO) {
         val target = File(dir, "index.json")
         val temp = File(dir, "index.json.tmp")
         temp.writeText(json.encodeToString(MapSerializer(String.serializer(), SavedCollection.serializer()), entries))
@@ -139,7 +139,9 @@ class OfflineLibrary(
         sharedHttp.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (response.isSuccessful) {
                 val temp = File(coversDir, "${target.name}.tmp")
-                temp.writeBytes(response.body.bytes())
+                response.body.byteStream().use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                }
                 temp.renameTo(target)
             }
         }
@@ -231,7 +233,7 @@ class OfflineLibrary(
         collectGarbage()
     }
 
-    private fun collectGarbage() {
+    private suspend fun collectGarbage() = withContext(Dispatchers.IO) {
         val keepTracks = HashSet<String>()
         val keepCovers = HashSet<String>()
         for (entry in entries.values) {

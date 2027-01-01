@@ -34,6 +34,7 @@ export default function Ambient(): JSX.Element {
     if (!glRenderer && !ctx) return
 
     let raf = 0
+    let lastTime = performance.now()
     let t = Math.random() * 100
     let liveSmooth = playing ? 1 : 0
     let frame = 0
@@ -61,15 +62,23 @@ export default function Ambient(): JSX.Element {
     resize()
     window.addEventListener('resize', resize)
 
-    const draw = (): void => {
+    const draw = (now: number): void => {
       if (document.hidden) {
+        raf = 0
+        return
+      }
+      const elapsed = now - lastTime
+      // Throttle ambient animation to ~18 fps when paused while preserving elapsed time progression.
+      if (!playing && elapsed < 55) {
         raf = requestAnimationFrame(draw)
         return
       }
+      const dtFrames = Math.min(4, Math.max(0.25, elapsed / 16.667))
+      lastTime = now
       if (frame++ % 20 === 0) readAccent()
       const baseSpeed = bgMode === 'liquid' ? 0.019 : 0.011
       const speed = playing ? (motion === 'reduced' ? baseSpeed * 0.4 : baseSpeed) : 0.0025
-      t += speed
+      t += speed * dtFrames
       liveSmooth += ((playing ? 1 : 0) - liveSmooth) * 0.04
 
       if (glRenderer) {
@@ -111,9 +120,25 @@ export default function Ambient(): JSX.Element {
       raf = requestAnimationFrame(draw)
     }
 
-    raf = requestAnimationFrame(draw)
+    const onVisibilityChange = (): void => {
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf)
+          raf = 0
+        }
+      } else if (!raf) {
+        lastTime = performance.now()
+        raf = requestAnimationFrame(draw)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
+    if (!document.hidden) {
+      raf = requestAnimationFrame(draw)
+    }
     return () => {
-      cancelAnimationFrame(raf)
+      if (raf) cancelAnimationFrame(raf)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('resize', resize)
       glRenderer?.dispose()
     }

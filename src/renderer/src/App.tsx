@@ -54,7 +54,7 @@ import { isTauri, rustHud, rustWindow } from './lib/tauri-bridge'
 import { playUiSound, setSoundscape } from './lib/ui-sounds'
 import { HUD_REQUESTED_VIEW_KEY, useUiMode } from './store/uiMode'
 import { closeToTrayOn } from '../../shared/settings'
-import { connectSync, describeNowPlaying, setSyncEnabled, useSync } from './store/sync'
+import { connectSync, describeNowPlaying, setSyncEnabled, useSyncEnabled } from './store/sync'
 import { connectVoice } from './store/voice'
 import { connectUpdates, useAppInfo } from './store/update'
 import Ambient from './components/Ambient'
@@ -237,7 +237,7 @@ function useSettingsEffects(): void {
 /** Keeps the sync service in step with the setting, and tells paired phones what plays here. */
 function useSyncPublisher(): void {
   const enabled = useSettings((s) => s.sync)
-  const running = useSync().enabled
+  const running = useSyncEnabled()
   const track = usePlayer(currentTrack)
   const playing = usePlayer((s) => s.playing)
   const seeks = usePlayer((s) => s.seeks)

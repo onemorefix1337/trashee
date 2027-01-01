@@ -91,7 +91,17 @@ pub fn parse_lrc(source: &str) -> Vec<LyricLine> {
                 let s: f64 = c[2].parse().unwrap_or(0.0);
                 let frac: f64 = c
                     .get(3)
-                    .map(|f| format!("0.{}", f.as_str()).parse().unwrap_or(0.0))
+                    .map(|f| {
+                        let mut val = 0.0_f64;
+                        let mut div = 1.0_f64;
+                        for b in f.as_str().bytes() {
+                            if b.is_ascii_digit() {
+                                val = val * 10.0 + (b - b'0') as f64;
+                                div *= 10.0;
+                            }
+                        }
+                        val / div
+                    })
                     .unwrap_or(0.0);
                 m * 60.0 + s + frac
             })
@@ -162,15 +172,14 @@ fn normalize_title(title: &str) -> String {
     non_alnum.replace_all(&s, " ").trim().to_string()
 }
 
-fn same_artist(candidate: &str, wanted: &[String]) -> bool {
+fn same_artist_normalized(candidate: &str, wanted_normalized: &[String]) -> bool {
     let have = normalize_title(&candidate.replace(['&', ',', ';'], " "));
     if have.is_empty() {
         return false;
     }
-    wanted.iter().any(|w| {
-        let want = normalize_title(&w.replace(['&', ',', ';'], " "));
-        !want.is_empty() && (have.contains(&want) || want.contains(&have))
-    })
+    wanted_normalized
+        .iter()
+        .any(|want| have.contains(want) || want.contains(&have))
 }
 
 fn candidate_to_lyrics(c: &LrclibCandidate, duration_sec: f64) -> Option<Lyrics> {
@@ -210,6 +219,12 @@ fn candidate_to_lyrics(c: &LrclibCandidate, duration_sec: f64) -> Option<Lyrics>
 
 fn pick_from_lrclib_list(list: &[LrclibCandidate], query: &LyricsQuery) -> Option<Lyrics> {
     let wanted_title = normalize_title(&query.title);
+    let wanted_artists: Vec<String> = query
+        .artists
+        .iter()
+        .map(|w| normalize_title(&w.replace(['&', ',', ';'], " ")))
+        .filter(|w| !w.is_empty())
+        .collect();
     let mut candidates: Vec<&LrclibCandidate> = list
         .iter()
         .filter(|c| {
@@ -221,13 +236,13 @@ fn pick_from_lrclib_list(list: &[LrclibCandidate], query: &LyricsQuery) -> Optio
             let a = c.artist_name.as_deref().unwrap_or("");
             let normal_match = !wanted_title.is_empty()
                 && t == wanted_title
-                && same_artist(a, &query.artists);
+                && same_artist_normalized(a, &wanted_artists);
             // Some LRCLIB entries swap artist and track name (e.g. "MACAN" / "ASPHALT 8")
             let a_norm = normalize_title(a);
             let swapped_match = !wanted_title.is_empty()
                 && !a_norm.is_empty()
                 && a_norm == wanted_title
-                && same_artist(c.track_name.as_deref().unwrap_or(""), &query.artists);
+                && same_artist_normalized(c.track_name.as_deref().unwrap_or(""), &wanted_artists);
             if !normal_match && !swapped_match {
                 return false;
             }

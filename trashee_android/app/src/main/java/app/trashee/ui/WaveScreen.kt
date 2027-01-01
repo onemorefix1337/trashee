@@ -24,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +51,28 @@ fun CoverCard(coverUri: String?, title: String, subtitle: String, round: Boolean
     }
 }
 
+private data class WaveUi(
+    val trackId: String?,
+    val playing: Boolean,
+    val wave: Boolean,
+    val loading: Boolean,
+    val error: String?,
+    val queueEmpty: Boolean,
+)
+
 @Composable
 fun WaveScreen(padding: PaddingValues) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val ui by app.engine.ui.collectAsState()
+    val ui by remember(app.engine) {
+        app.engine.ui.map {
+            WaveUi(it.track?.id, it.playing, it.wave, it.loading, it.error, it.queue.isEmpty())
+        }.distinctUntilChanged()
+    }.collectAsState(
+        initial = app.engine.ui.value.let {
+            WaveUi(it.track?.id, it.playing, it.wave, it.loading, it.error, it.queue.isEmpty())
+        },
+    )
     val pins by app.repo.pins.collectAsState()
     val liked by app.repo.liked.collectAsState()
     val session by app.repo.session.collectAsState()
@@ -142,7 +162,7 @@ fun WaveScreen(padding: PaddingValues) {
                     }
                 }
             }
-            ui.error?.takeIf { ui.queue.isEmpty() || ui.wave }?.let {
+            ui.error?.takeIf { ui.queueEmpty || ui.wave }?.let {
                 Text(it, color = Palette.Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             }
         }
@@ -152,7 +172,7 @@ fun WaveScreen(padding: PaddingValues) {
             item { Spacer(Modifier.height(20.dp)); SectionTitle("Закреплённое") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(pinned, key = { index, pin -> "${pin.key}#$index" }) { index, pin ->
+                    itemsIndexed(pinned, key = { _, pin -> pin.key }, contentType = { _, _ -> "pin" }) { index, pin ->
                         CoverCard(
                             pin.coverUri, pin.title, pin.subtitle, round = pin.type == PinType.Artist,
                             modifier = Modifier.appear(index),
@@ -165,10 +185,10 @@ fun WaveScreen(padding: PaddingValues) {
         val likedTracks = liked.orEmpty().distinctBy { it.id }
         if (likedTracks.isNotEmpty()) {
             item { Spacer(Modifier.height(20.dp)); SectionTitle("Мне нравится") }
-            itemsIndexed(likedTracks.take(6), key = { index, t -> "liked-${t.id}#$index" }) { index, track ->
+            itemsIndexed(likedTracks.take(6), key = { _, t -> "liked-${t.id}" }, contentType = { _, _ -> "track" }) { index, track ->
                 TrackRow(
                     track, index,
-                    active = ui.track?.id == track.id, playing = ui.playing,
+                    active = ui.trackId == track.id, playing = ui.playing,
                     onClick = { app.engine.playTracks(likedTracks, index) },
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )

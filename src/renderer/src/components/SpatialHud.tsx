@@ -238,6 +238,198 @@ function HudEqBars({ active }: { active: boolean }): JSX.Element {
   )
 }
 
+function scrubByEvent(ev: MouseEvent<HTMLDivElement>, duration: number): void {
+  if (!duration || duration <= 0) return
+  const rect = ev.currentTarget.getBoundingClientRect()
+  const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width))
+  seek(ratio * duration)
+}
+
+function HudDockTrackProgress({ track }: { track: Track | undefined }): JSX.Element {
+  const position = usePlayer((s) => s.position)
+  const duration = usePlayer((s) => s.duration)
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0
+
+  return (
+    <>
+      <div className="hud-dock-sub">
+        <span>{track ? artistNames(track) : 'trashee Spatial HUD'}</span>
+        <span className="hud-time-num">
+          {track ? `${formatTime(position)} / ${formatTime(duration)}` : ''}
+        </span>
+      </div>
+      <div
+        className="hud-progress"
+        onClick={(ev) => scrubByEvent(ev, duration)}
+        role="slider"
+        aria-label="Позиция"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration || 0)}
+        aria-valuenow={Math.round(position || 0)}
+      >
+        <div className="hud-progress-fill" style={{ transform: `scaleX(${progressPct / 100})` }} />
+      </div>
+    </>
+  )
+}
+
+function HudHeroProgress({ variant }: { variant: 'stage' | 'fullscreen' }): JSX.Element {
+  const position = usePlayer((s) => s.position)
+  const duration = usePlayer((s) => s.duration)
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0
+
+  return (
+    <>
+      <div
+        className="hud-hero-scrub"
+        onClick={(ev) => scrubByEvent(ev, duration)}
+        role="slider"
+        aria-label="Перемотка"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration || 0)}
+        aria-valuenow={Math.round(position || 0)}
+      >
+        <div className="hud-hero-scrub-track">
+          <div
+            className="hud-hero-scrub-fill"
+            style={{ transform: `scaleX(${progressPct / 100})` }}
+          />
+          <div
+            className="hud-hero-scrub-thumb-track"
+            style={{ transform: `translate3d(${progressPct}%, 0, 0)` }}
+          >
+            <span className="hud-hero-scrub-thumb" />
+          </div>
+        </div>
+      </div>
+      <div className="hud-hero-times">
+        <span>
+          {variant === 'stage'
+            ? `${formatTime(position)} / ${formatTime(duration)}`
+            : formatTime(position)}
+        </span>
+        <span>{formatTime(duration)}</span>
+      </div>
+    </>
+  )
+}
+
+function HudLyricWhisper({
+  trackId,
+  syncedLines
+}: {
+  trackId: string | undefined
+  syncedLines: NonNullable<Lyrics['synced']> | null
+}): JSX.Element {
+  const activeLyricIdx = usePlayer((s) =>
+    syncedLines && syncedLines.length > 0
+      ? activeLine(syncedLines, s.position + LYRIC_LEAD_SECONDS)
+      : -1
+  )
+  const currentLyricWhisper =
+    syncedLines && activeLyricIdx >= 0 ? syncedLines[activeLyricIdx]?.text || '' : ''
+
+  return (
+    <AnimatePresence mode="wait">
+      {currentLyricWhisper && (
+        <motion.div
+          key={`${trackId ?? 't'}-${activeLyricIdx}`}
+          className="hud-lyric-whisper"
+          initial={{ opacity: 0, y: 7 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -7 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {currentLyricWhisper}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function HudAmbientLyrics({
+  syncedLines,
+  view
+}: {
+  syncedLines: NonNullable<Lyrics['synced']>
+  view: HudView
+}): JSX.Element {
+  const activeLyricIdx = usePlayer((s) =>
+    syncedLines.length > 0 ? activeLine(syncedLines, s.position + LYRIC_LEAD_SECONDS) : -1
+  )
+  const lyricsViewportRef = useRef<HTMLDivElement>(null)
+  const lyricsTrackRef = useRef<HTMLDivElement>(null)
+  const lyricLineRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  useEffect(() => {
+    if (view !== 'ambient' || syncedLines.length === 0) return
+    lyricLineRefs.current.length = syncedLines.length
+    const vp = lyricsViewportRef.current
+    const tr = lyricsTrackRef.current
+    if (!vp || !tr) return
+
+    const align = (): void => {
+      const idx = Math.max(0, activeLyricIdx)
+      const el = lyricLineRefs.current[idx]
+      if (!el) return
+      const center = el.offsetTop + el.offsetHeight * 0.5
+      const y = Math.round(vp.clientHeight * 0.42 - center)
+      tr.style.transform = `translate3d(0, ${y}px, 0)`
+    }
+
+    align()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(align)
+    ro.observe(vp)
+    return () => ro.disconnect()
+  }, [activeLyricIdx, view, syncedLines])
+
+  return (
+    <motion.div
+      ref={lyricsViewportRef}
+      className="hud-ambient-lyrics"
+      aria-label="Текст песни"
+      initial={{ opacity: 0, y: 24, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ ...SPRING_PANEL, delay: 0.18 }}
+    >
+      <div ref={lyricsTrackRef} className="hud-lyrics-track">
+        {syncedLines.map((line, idx) => {
+          const distance = activeLyricIdx < 0 ? idx : idx - activeLyricIdx
+          const abs = Math.abs(distance)
+          const isCur = idx === activeLyricIdx
+          const opacity =
+            activeLyricIdx < 0
+              ? 0.45
+              : isCur
+                ? 1
+                : distance === 1
+                  ? 0.62
+                  : abs === 1
+                    ? 0.48
+                    : abs === 2
+                      ? 0.3
+                      : 0.16
+          return (
+            <button
+              type="button"
+              key={`${idx}-${line.time}`}
+              ref={(el) => {
+                lyricLineRefs.current[idx] = el
+              }}
+              className={`hud-lyric-line${isCur ? ' current' : ''}${distance < 0 ? ' past' : ''}`}
+              style={{ opacity }}
+              onClick={() => seek(line.time)}
+            >
+              {line.text || '♪'}
+            </button>
+          )
+        })}
+      </div>
+    </motion.div>
+  )
+}
+
 export interface SpatialHudProps {
   account: Account
   overlay?: boolean
@@ -259,8 +451,6 @@ export default function SpatialHud({
   const queue = usePlayer((s) => s.queue)
   const index = usePlayer((s) => s.index)
   const playing = usePlayer((s) => s.playing)
-  const position = usePlayer((s) => s.position)
-  const duration = usePlayer((s) => s.duration)
   const volume = usePlayer((s) => s.volume)
   const shuffle = usePlayer((s) => s.shuffle)
   const repeat = usePlayer((s) => s.repeat)
@@ -336,9 +526,6 @@ export default function SpatialHud({
   const prevVolumeRef = useRef(1)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const lyricsViewportRef = useRef<HTMLDivElement>(null)
-  const lyricsTrackRef = useRef<HTMLDivElement>(null)
-  const lyricLineRefs = useRef<(HTMLButtonElement | null)[]>([])
   const queueListRef = useRef<HTMLDivElement>(null)
   const activeQueueItemRef = useRef<HTMLButtonElement>(null)
 
@@ -582,47 +769,9 @@ export default function SpatialHud({
     coverUrl(track ?? railList[0], view === 'ambient' ? '1000x1000' : '400x400') ??
     coverUrl(track ?? railList[0], '400x400')
   const { date, time } = formatClock(now)
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0
   const isLiked = track ? likedIds.has(track.id) : false
 
   const syncedLines = lyrics?.synced ?? null
-  const activeLyricIdx = useMemo(() => {
-    if (!syncedLines || syncedLines.length === 0) return -1
-    return activeLine(syncedLines, position + LYRIC_LEAD_SECONDS)
-  }, [syncedLines, position])
-
-  useEffect(() => {
-    if (view !== 'ambient' || !syncedLines || syncedLines.length === 0) return
-    lyricLineRefs.current.length = syncedLines.length
-    const vp = lyricsViewportRef.current
-    const tr = lyricsTrackRef.current
-    if (!vp || !tr) return
-
-    const align = (): void => {
-      const idx = Math.max(0, activeLyricIdx)
-      const el = lyricLineRefs.current[idx]
-      if (!el) return
-      const center = el.offsetTop + el.offsetHeight * 0.5
-      const y = Math.round(vp.clientHeight * 0.42 - center)
-      tr.style.transform = `translate3d(0, ${y}px, 0)`
-    }
-
-    align()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(align)
-    ro.observe(vp)
-    return () => ro.disconnect()
-  }, [activeLyricIdx, view, syncedLines])
-
-  const currentLyricWhisper =
-    syncedLines && activeLyricIdx >= 0 ? syncedLines[activeLyricIdx]?.text || '' : ''
-
-  const handleScrub = (ev: MouseEvent<HTMLDivElement>): void => {
-    if (!duration || duration <= 0) return
-    const rect = ev.currentTarget.getBoundingClientRect()
-    const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width))
-    seek(ratio * duration)
-  }
 
   const toggleMute = (): void => {
     if (volume > 0) {
@@ -1258,26 +1407,7 @@ export default function SpatialHud({
                         <div className="hud-dock-title">
                           {track ? track.title : 'Выберите трек'}
                         </div>
-                        <div className="hud-dock-sub">
-                          <span>{track ? artistNames(track) : 'trashee Spatial HUD'}</span>
-                          <span className="hud-time-num">
-                            {track ? `${formatTime(position)} / ${formatTime(duration)}` : ''}
-                          </span>
-                        </div>
-                        <div
-                          className="hud-progress"
-                          onClick={handleScrub}
-                          role="slider"
-                          aria-label="Позиция"
-                          aria-valuemin={0}
-                          aria-valuemax={Math.round(duration || 0)}
-                          aria-valuenow={Math.round(position || 0)}
-                        >
-                          <div
-                            className="hud-progress-fill"
-                            style={{ transform: `scaleX(${progressPct / 100})` }}
-                          />
-                        </div>
+                        <HudDockTrackProgress track={track} />
                       </div>
                     </div>
 
@@ -1528,20 +1658,7 @@ export default function SpatialHud({
                           <WaveIcon size={12} />
                           <span>{wave ? 'Моя волна' : 'Яндекс Музыка'}</span>
                         </div>
-                        <AnimatePresence mode="wait">
-                          {currentLyricWhisper && (
-                            <motion.div
-                              key={`${track?.id ?? 't'}-${activeLyricIdx}`}
-                              className="hud-lyric-whisper"
-                              initial={{ opacity: 0, y: 7 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -7 }}
-                              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                            >
-                              {currentLyricWhisper}
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
+                        <HudLyricWhisper trackId={track?.id} syncedLines={syncedLines} />
                       </motion.div>
                     </div>
 
@@ -1551,34 +1668,7 @@ export default function SpatialHud({
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ ...SPRING_PANEL, delay: 0.12 }}
                     >
-                      <div
-                        className="hud-hero-scrub"
-                        onClick={handleScrub}
-                        role="slider"
-                        aria-label="Перемотка"
-                        aria-valuemin={0}
-                        aria-valuemax={Math.round(duration || 0)}
-                        aria-valuenow={Math.round(position || 0)}
-                      >
-                        <div className="hud-hero-scrub-track">
-                          <div
-                            className="hud-hero-scrub-fill"
-                            style={{ transform: `scaleX(${progressPct / 100})` }}
-                          />
-                          <div
-                            className="hud-hero-scrub-thumb-track"
-                            style={{ transform: `translate3d(${progressPct}%, 0, 0)` }}
-                          >
-                            <span className="hud-hero-scrub-thumb" />
-                          </div>
-                        </div>
-                      </div>
-                      <div className="hud-hero-times">
-                        <span>
-                          {formatTime(position)} / {formatTime(duration)}
-                        </span>
-                        <span>{formatTime(duration)}</span>
-                      </div>
+                      <HudHeroProgress variant="stage" />
 
                       <div className="hud-hero-controls">
                         <motion.button
@@ -1808,48 +1898,7 @@ export default function SpatialHud({
                     </div>
 
                     {syncedLines && syncedLines.length > 0 ? (
-                      <motion.div
-                        ref={lyricsViewportRef}
-                        className="hud-ambient-lyrics"
-                        aria-label="Текст песни"
-                        initial={{ opacity: 0, y: 24, scale: 0.96 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        transition={{ ...SPRING_PANEL, delay: 0.18 }}
-                      >
-                        <div ref={lyricsTrackRef} className="hud-lyrics-track">
-                          {syncedLines.map((line, idx) => {
-                            const distance = activeLyricIdx < 0 ? idx : idx - activeLyricIdx
-                            const abs = Math.abs(distance)
-                            const isCur = idx === activeLyricIdx
-                            const opacity =
-                              activeLyricIdx < 0
-                                ? 0.45
-                                : isCur
-                                  ? 1
-                                  : distance === 1
-                                    ? 0.62
-                                    : abs === 1
-                                      ? 0.48
-                                      : abs === 2
-                                        ? 0.3
-                                        : 0.16
-                            return (
-                              <button
-                                type="button"
-                                key={`${idx}-${line.time}`}
-                                ref={(el) => {
-                                  lyricLineRefs.current[idx] = el
-                                }}
-                                className={`hud-lyric-line${isCur ? ' current' : ''}${distance < 0 ? ' past' : ''}`}
-                                style={{ opacity }}
-                                onClick={() => seek(line.time)}
-                              >
-                                {line.text || '♪'}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </motion.div>
+                      <HudAmbientLyrics syncedLines={syncedLines} view={view} />
                     ) : (
                       <motion.div
                         className="hud-ambient-upnext"
@@ -1906,32 +1955,7 @@ export default function SpatialHud({
                   <HudSpectrum accentRgb={accentRgb} variant="fullscreen" />
 
                   <div className="hud-ambient-transport">
-                    <div
-                      className="hud-hero-scrub"
-                      onClick={handleScrub}
-                      role="slider"
-                      aria-label="Перемотка"
-                      aria-valuemin={0}
-                      aria-valuemax={Math.round(duration || 0)}
-                      aria-valuenow={Math.round(position || 0)}
-                    >
-                      <div className="hud-hero-scrub-track">
-                        <div
-                          className="hud-hero-scrub-fill"
-                          style={{ transform: `scaleX(${progressPct / 100})` }}
-                        />
-                        <div
-                          className="hud-hero-scrub-thumb-track"
-                          style={{ transform: `translate3d(${progressPct}%, 0, 0)` }}
-                        >
-                          <span className="hud-hero-scrub-thumb" />
-                        </div>
-                      </div>
-                    </div>
-                    <div className="hud-hero-times">
-                      <span>{formatTime(position)}</span>
-                      <span>{formatTime(duration)}</span>
-                    </div>
+                    <HudHeroProgress variant="fullscreen" />
 
                     <div className="hud-hero-controls">
                       <motion.button

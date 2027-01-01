@@ -189,7 +189,11 @@ private fun SyncedLyrics(lyrics: Lyrics, engine: app.trashee.player.PlayerEngine
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 120.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        itemsIndexed(lines) { index, line ->
+        itemsIndexed(
+            lines,
+            key = { i, line -> "${i}_${line.time}" },
+            contentType = { _, _ -> "lyric_line" },
+        ) { index, line ->
             val isCur = index == active
             val distance = if (active < 0) 3 else kotlin.math.abs(index - active)
             val targetAlpha = when {
@@ -200,40 +204,55 @@ private fun SyncedLyrics(lyrics: Lyrics, engine: app.trashee.player.PlayerEngine
                 distance == 2 -> 0.34f
                 else -> 0.22f
             }
-            val alpha by animateFloatAsState(targetAlpha, tween(420), label = "lineAlpha")
-            val scale by animateFloatAsState(
-                if (isCur) 1.055f else 1f,
-                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                label = "lineScale",
-            )
-            val slideX by animateFloatAsState(
-                if (isCur) 1f else 0f,
-                spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
-                label = "lineSlide",
-            )
-            Text(
-                line.text.ifEmpty { "♪" },
-                style = TextStyle(
-                    color = if (isCur) Color.White else Palette.Text,
-                    fontSize = 24.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    shadow = if (isCur) Shadow(accent.copy(alpha = 0.65f), blurRadius = 26f) else Shadow.None,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        this.alpha = alpha
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = slideX * 6.dp.toPx()
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                    }
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        engine.seekTo((line.time * 1000).toLong())
-                    },
+            LyricLineRow(
+                text = line.text.ifEmpty { "♪" },
+                isCur = isCur,
+                targetAlpha = targetAlpha,
+                accent = accent,
+                onClick = { engine.seekTo((line.time * 1000).toLong()) },
             )
         }
         item { SourceFooter(lyrics, synced = true) }
     }
+}
+
+@Composable
+private fun LyricLineRow(
+    text: String,
+    isCur: Boolean,
+    targetAlpha: Float,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val alpha by animateFloatAsState(targetAlpha, tween(420), label = "lineAlpha")
+    val scale by animateFloatAsState(
+        if (isCur) 1.055f else 1f,
+        spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "lineScale",
+    )
+    val slideX by animateFloatAsState(
+        if (isCur) 1f else 0f,
+        spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "lineSlide",
+    )
+    Text(
+        text,
+        style = TextStyle(
+            color = if (isCur) Color.White else Palette.Text,
+            fontSize = 24.sp,
+            lineHeight = 32.sp,
+            fontWeight = FontWeight.Bold,
+            shadow = if (isCur) Shadow(accent.copy(alpha = 0.65f), blurRadius = 26f) else Shadow.None,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                this.alpha = alpha
+                scaleX = scale
+                scaleY = scale
+                translationX = slideX * 6.dp.toPx()
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+    )
 }

@@ -191,11 +191,12 @@ export default function WeatherOverlay(): JSX.Element {
     window.addEventListener('resize', resize)
 
     const tick = (now: number): void => {
-      raf = requestAnimationFrame(tick)
       if (document.hidden) {
+        raf = 0
         lastTime = now
         return
       }
+      raf = requestAnimationFrame(tick)
       // Cap atmospheric canvas to ~30fps — stays silky while halving main-thread work during scroll
       const elapsed = now - lastTime
       if (elapsed < 32) return
@@ -270,9 +271,25 @@ export default function WeatherOverlay(): JSX.Element {
       }
     }
 
-    raf = requestAnimationFrame(tick)
+    const onVisibilityChange = (): void => {
+      if (document.hidden) {
+        if (raf) {
+          cancelAnimationFrame(raf)
+          raf = 0
+        }
+      } else if (!raf) {
+        lastTime = performance.now()
+        raf = requestAnimationFrame(tick)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
+    if (!document.hidden) {
+      raf = requestAnimationFrame(tick)
+    }
     return () => {
-      cancelAnimationFrame(raf)
+      if (raf) cancelAnimationFrame(raf)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('resize', resize)
     }
   }, [resolvedEffect, motion, newYearTheme])

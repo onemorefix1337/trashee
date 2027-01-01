@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,7 @@ import kotlin.math.roundToInt
 
 private val BAND_HEIGHT = 150.dp
 private const val STEP_DB = 0.5f
+private val ALL_EQ_PRESETS = EQ_PRESETS + DSP_EXTRA_PRESETS
 
 private fun bandLabel(hz: Int) = if (hz >= 1000) "${hz / 1000}k" else "$hz"
 
@@ -107,11 +109,11 @@ fun EqualizerCard() {
     val app = LocalApp.current
     val gains by app.repo.eqGains.collectAsState()
     val accent = LocalAccent.current
-    val preset = (EQ_PRESETS + DSP_EXTRA_PRESETS).firstOrNull { it.gains == gains }
+    val preset = ALL_EQ_PRESETS.firstOrNull { it.gains == gains }
 
     Card("Эквалайзер") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (EQ_PRESETS + DSP_EXTRA_PRESETS).forEach { candidate ->
+            ALL_EQ_PRESETS.forEach { candidate ->
                 val selected = candidate.id == preset?.id
                 Text(
                     candidate.label,
@@ -140,6 +142,13 @@ fun EqualizerCard() {
 
 @Composable
 private fun EqCurvePreview(gains: List<Float>, accent: Color) {
+    val line = remember { Path() }
+    val fill = remember { Path() }
+    val fillBrush = remember(accent) {
+        Brush.verticalGradient(
+            colors = listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.02f)),
+        )
+    }
     Canvas(
         Modifier
             .fillMaxWidth()
@@ -161,27 +170,20 @@ private fun EqCurvePreview(gains: List<Float>, accent: Color) {
             val y = midY - (db / EQ_LIMIT_DB) * (midY * 0.85f)
             Offset(x, y)
         }
-        val line = Path().apply {
-            moveTo(pts.first().x, pts.first().y)
-            for (i in 0 until pts.size - 1) {
-                val p0 = pts[i]
-                val p1 = pts[i + 1]
-                val cx = (p0.x + p1.x) / 2f
-                cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-            }
+        line.rewind()
+        line.moveTo(pts.first().x, pts.first().y)
+        for (i in 0 until pts.size - 1) {
+            val p0 = pts[i]
+            val p1 = pts[i + 1]
+            val cx = (p0.x + p1.x) / 2f
+            line.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
         }
-        val fill = Path().apply {
-            addPath(line)
-            lineTo(pts.last().x, midY)
-            lineTo(pts.first().x, midY)
-            close()
-        }
-        drawPath(
-            path = fill,
-            brush = Brush.verticalGradient(
-                colors = listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.02f)),
-            ),
-        )
+        fill.rewind()
+        fill.addPath(line)
+        fill.lineTo(pts.last().x, midY)
+        fill.lineTo(pts.first().x, midY)
+        fill.close()
+        drawPath(path = fill, brush = fillBrush)
         drawPath(
             path = line,
             color = accent,

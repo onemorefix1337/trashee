@@ -54,6 +54,8 @@ function set(next: SyncState): void {
 
 export const useSync = (): SyncState => useSyncExternalStore(subscribe, () => state)
 
+export const useSyncEnabled = (): boolean => useSyncExternalStore(subscribe, () => state.enabled)
+
 const fromStatus = (status: SyncStatus): SyncState => ({
   enabled: status.enabled,
   hostName: status.hostName,

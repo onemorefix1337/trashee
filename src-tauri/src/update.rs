@@ -5,7 +5,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -190,20 +190,22 @@ impl UpdateManager {
     }
 
     pub fn open_page(&self) {
-        if let Some(url) = self
-            .state
-            .lock()
-            .unwrap()
-            .info
-            .as_ref()
-            .map(|i| i.page_url.clone())
-        {
+        let url = {
+            self.state
+                .lock()
+                .unwrap()
+                .info
+                .as_ref()
+                .map(|i| i.page_url.clone())
+        };
+        if let Some(url) = url {
             let _ = open::that(url);
         }
     }
 
     pub fn reveal(&self) {
-        if let Some(file) = self.state.lock().unwrap().file.clone() {
+        let file = { self.state.lock().unwrap().file.clone() };
+        if let Some(file) = file {
             let p = PathBuf::from(&file);
             if let Some(parent) = p.parent() {
                 let _ = open::that(parent);
@@ -212,7 +214,8 @@ impl UpdateManager {
     }
 
     pub fn open_file(&self) {
-        if let Some(file) = self.state.lock().unwrap().file.clone() {
+        let file = { self.state.lock().unwrap().file.clone() };
+        if let Some(file) = file {
             let _ = open::that(file);
         }
     }
@@ -479,7 +482,7 @@ impl UpdateManager {
         }
 
         let mut out_file = match fs::File::create(&target) {
-            Ok(f) => f,
+            Ok(f) => BufWriter::new(f),
             Err(e) => {
                 self.fail_install(app, silent, format!("Не удалось создать файл: {e}"));
                 return;

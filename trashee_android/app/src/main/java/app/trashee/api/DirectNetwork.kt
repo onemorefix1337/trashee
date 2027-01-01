@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
@@ -14,8 +15,40 @@ object DirectNetwork {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var physicalNetwork: Network? = null
+
+    @Volatile
+    private var callbackActive = false
+
     fun init(context: Context) {
-        appContext = context.applicationContext
+        val ctx = context.applicationContext
+        appContext = ctx
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        synchronized(this) {
+            if (callbackActive) return
+            physicalNetwork = findPhysicalNetwork(cm)
+            val request = NetworkRequest.Builder()
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val registered = runCatching {
+                cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        physicalNetwork = findPhysicalNetwork(cm)
+                    }
+
+                    override fun onLost(network: Network) {
+                        physicalNetwork = findPhysicalNetwork(cm)
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                        physicalNetwork = findPhysicalNetwork(cm)
+                    }
+                })
+            }.isSuccess
+            callbackActive = registered
+        }
     }
 
     fun isYandexHost(host: String?): Boolean {
@@ -34,10 +67,15 @@ object DirectNetwork {
     }
 
     /** Returns the underlying physical non-VPN network (Wi-Fi, Cellular) if a VPN is currently active, or null. */
-    @Suppress("DEPRECATION")
     fun getPhysicalNetwork(): Network? {
+        if (callbackActive) return physicalNetwork
         val context = appContext ?: return null
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+        return findPhysicalNetwork(cm)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun findPhysicalNetwork(cm: ConnectivityManager): Network? {
         val active = cm.activeNetwork ?: return null
         val activeCaps = cm.getNetworkCapabilities(active) ?: return null
 

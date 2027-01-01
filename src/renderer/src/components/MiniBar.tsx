@@ -5,11 +5,20 @@ import { currentTrack, next, previous, toggle, usePlayer } from '../store/player
 import Marquee from './Marquee'
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, BypassIcon } from './Icons'
 
+function MiniProgress(): JSX.Element {
+  const position = usePlayer((s) => s.position)
+  const duration = usePlayer((s) => s.duration)
+  return (
+    <div
+      className="mini-progress"
+      style={{ transform: `scaleX(${duration ? position / duration : 0})` }}
+    />
+  )
+}
+
 export default function MiniBar({ onOpen }: { onOpen: () => void }): JSX.Element | null {
   const track = usePlayer(currentTrack)
   const playing = usePlayer((s) => s.playing)
-  const position = usePlayer((s) => s.position)
-  const duration = usePlayer((s) => s.duration)
   const isBypassed = usePlayer((s) => s.isBypassed)
   if (!track) return null
 
@@ -22,10 +31,7 @@ export default function MiniBar({ onOpen }: { onOpen: () => void }): JSX.Element
       exit={{ y: 100, opacity: 0, scale: 0.94 }}
       transition={{ type: 'spring', stiffness: 260, damping: 26 }}
     >
-      <div
-        className="mini-progress"
-        style={{ transform: `scaleX(${duration ? position / duration : 0})` }}
-      />
+      <MiniProgress />
       <motion.button className="mini-info" onClick={onOpen} whileTap={{ scale: 0.98 }}>
         <div className={`thumb${playing ? ' spin-glow' : ''}`}>
           <AnimatePresence initial={false}>

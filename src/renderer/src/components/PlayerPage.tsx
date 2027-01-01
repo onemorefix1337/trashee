@@ -61,6 +61,8 @@ const PANEL_OPTIONS: { value: Panel; label: string }[] = [
   { value: 'lyrics', label: 'Текст' }
 ]
 
+const bassScaleFallback = 1
+
 /** Cover with configurable animation (static / vinyl spin / bass pulse / 3D tilt). */
 function Cover({
   track,
@@ -76,11 +78,14 @@ function Cover({
   const doubleClickCoverAction = useSettings((s) => s.doubleClickCoverAction)
   const tiltX = useSpring(useMotionValue(0), TILT_SPRING)
   const tiltY = useSpring(useMotionValue(0), TILT_SPRING)
-  const [bassScale, setBassScale] = useState(1)
+  const bassScale = useMotionValue(bassScaleFallback)
   const src = coverUrl(track, '600x600')
 
   useEffect(() => {
-    if (!isTauri || coverAnim !== 'bass' || !playing) return
+    if (!isTauri || coverAnim !== 'bass' || !playing) {
+      bassScale.set(1)
+      return
+    }
     let last = 0
     const off = rustAudio.onSpectrum((bars) => {
       const now = performance.now()
@@ -90,14 +95,14 @@ function Cover({
       const count = Math.min(8, bars.length)
       for (let i = 0; i < count; i++) sum += bars[i] ?? 0
       const energy = count > 0 ? sum / count / 255 : 0
-      setBassScale(1 + energy * 0.08)
+      bassScale.set(1 + energy * 0.08)
     })
     void rustAudio.setVisualizerActive(true)
     return () => {
       off()
+      bassScale.set(1)
     }
-  }, [coverAnim, playing])
-  const effectiveBassScale = isTauri && coverAnim === 'bass' && playing ? bassScale : 1
+  }, [coverAnim, playing, bassScale])
 
   const onMove = (event: MouseEvent<HTMLDivElement>): void => {
     if (coverAnim !== 'tilt') return
@@ -137,7 +142,7 @@ function Cover({
           coverAnim === 'tilt'
             ? { rotateX: tiltX, rotateY: tiltY }
             : coverAnim === 'bass'
-              ? { scale: effectiveBassScale }
+              ? { scale: bassScale }
               : undefined
         }
         animate={coverAnim === 'bass' ? undefined : { scale: playing ? 1 : 0.9 }}
@@ -175,6 +180,25 @@ const iconButton = {
   whileTap: { scale: 0.84 }
 }
 
+function PlayerSeekRow(): JSX.Element {
+  const position = usePlayer((s) => s.position)
+  const duration = usePlayer((s) => s.duration)
+  return (
+    <div className="seek">
+      <span className="time">{formatTime(position)}</span>
+      <SeekBar
+        value={position}
+        max={duration}
+        step={0.5}
+        smooth
+        label="Перемотка"
+        onChange={seek}
+      />
+      <span className="time">{formatTime(duration)}</span>
+    </div>
+  )
+}
+
 export default function PlayerPage(): JSX.Element {
   const richBlur = useRichBlur()
   const [panel, setPanel] = useState<Panel>('queue')
@@ -185,8 +209,6 @@ export default function PlayerPage(): JSX.Element {
   const index = usePlayer((s) => s.index)
   const playing = usePlayer((s) => s.playing)
   const loading = usePlayer((s) => s.loading)
-  const position = usePlayer((s) => s.position)
-  const duration = usePlayer((s) => s.duration)
   const volume = usePlayer((s) => s.volume)
   const shuffle = usePlayer((s) => s.shuffle)
   const repeat = usePlayer((s) => s.repeat)
@@ -347,18 +369,7 @@ export default function PlayerPage(): JSX.Element {
             </motion.div>
           </AnimatePresence>
 
-          <div className="seek">
-            <span className="time">{formatTime(position)}</span>
-            <SeekBar
-              value={position}
-              max={duration}
-              step={0.5}
-              smooth
-              label="Перемотка"
-              onChange={seek}
-            />
-            <span className="time">{formatTime(duration)}</span>
-          </div>
+          <PlayerSeekRow />
 
           <div className="transport">
             <motion.button

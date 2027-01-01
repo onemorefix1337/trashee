@@ -10,7 +10,8 @@ use std::fs;
 use std::net::{IpAddr, SocketAddr, UdpSocket as StdUdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -143,7 +144,10 @@ impl SyncManager {
         {
             let st = self.inner.state.lock().unwrap();
             if st.enabled {
-                return build_status(&self.inner.host_name, &st);
+                let port = st.port;
+                let devices = device_list(&st, None);
+                drop(st);
+                return build_status(&self.inner.host_name, true, port, devices);
             }
         }
 
@@ -250,26 +254,38 @@ impl SyncManager {
     }
 
     pub fn status(&self) -> SyncStatus {
-        let st = self.inner.state.lock().unwrap();
-        build_status(&self.inner.host_name, &st)
+        let (enabled, port, devices) = {
+            let st = self.inner.state.lock().unwrap();
+            (st.enabled, st.port, device_list(&st, None))
+        };
+        build_status(&self.inner.host_name, enabled, port, devices)
     }
 
     pub fn start_pair(&self) -> Option<PairingResult> {
-        let mut st = self.inner.state.lock().unwrap();
-        if !st.enabled || st.port == 0 {
-            return None;
-        }
+        let (port, server_id) = {
+            let st = self.inner.state.lock().unwrap();
+            if !st.enabled || st.port == 0 {
+                return None;
+            }
+            (st.port, st.store.server_id.clone())
+        };
         let n: u32 = rand::thread_rng().gen_range(0..1_000_000);
         let code = format!("{n:06}");
         let expires_at = now_ms().saturating_add(PAIR_TTL_MS);
-        let addresses = addresses_with_port(st.port);
-        st.active_pair = Some(ActivePair {
-            code: code.clone(),
-            expires_at,
-        });
+        let addresses = addresses_with_port(port);
+        {
+            let mut st = self.inner.state.lock().unwrap();
+            if !st.enabled || st.port != port {
+                return None;
+            }
+            st.active_pair = Some(ActivePair {
+                code: code.clone(),
+                expires_at,
+            });
+        }
         let qr_payload = addresses
             .first()
-            .map(|addr| format!("trashee-sync://{addr}?code={code}&id={}", st.store.server_id))
+            .map(|addr| format!("trashee-sync://{addr}?code={code}&id={server_id}"))
             .unwrap_or_default();
         Some(PairingResult {
             code,
@@ -284,14 +300,15 @@ impl SyncManager {
     }
 
     pub fn forget(&self, app: &AppHandle, device_id: &str) {
-        let mut st = self.inner.state.lock().unwrap();
-        st.store.devices.retain(|d| d.id != device_id);
-        st.device_states.remove(device_id);
-        st.streams.remove(device_id);
-        save_store(&self.inner.store_path, &st.store);
-        broadcast_devices(&st);
-        let devices = device_list(&st, None);
-        drop(st);
+        let (store_snap, devices) = {
+            let mut st = self.inner.state.lock().unwrap();
+            st.store.devices.retain(|d| d.id != device_id);
+            st.device_states.remove(device_id);
+            st.streams.remove(device_id);
+            broadcast_devices(&st);
+            (st.store.clone(), device_list(&st, None))
+        };
+        save_store(&self.inner.store_path, &store_snap);
         let _ = app.emit_to(MAIN_WINDOW_LABEL, "sync:devices", devices);
     }
 
@@ -687,27 +704,31 @@ fn handle_pair(inner: &SyncInner, app: &AppHandle, body: &[u8]) -> (u16, String)
     let token_hex = hex::encode(raw_token);
     let wrapped_hex = wrap_token(&raw_token, &active.code, &req.nonce);
 
-    st.active_pair = None;
-    st.store.devices.retain(|d| d.id != req.device_id);
-    st.store.devices.push(PairedDevice {
-        id: req.device_id,
-        name: if req.name.trim().is_empty() {
-            "Телефон".to_string()
-        } else {
-            req.name.trim().to_string()
-        },
-        platform: if req.platform.trim().is_empty() {
-            "android".to_string()
-        } else {
-            req.platform.trim().to_string()
-        },
-        token: token_hex,
-    });
-    save_store(&inner.store_path, &st.store);
-    let server_id = st.store.server_id.clone();
-    broadcast_devices(&st);
-    let devices = device_list(&st, None);
+    let (store_snap, server_id, devices) = {
+        st.active_pair = None;
+        st.store.devices.retain(|d| d.id != req.device_id);
+        st.store.devices.push(PairedDevice {
+            id: req.device_id,
+            name: if req.name.trim().is_empty() {
+                "Телефон".to_string()
+            } else {
+                req.name.trim().to_string()
+            },
+            platform: if req.platform.trim().is_empty() {
+                "android".to_string()
+            } else {
+                req.platform.trim().to_string()
+            },
+            token: token_hex,
+        });
+        let store_snap = st.store.clone();
+        let server_id = st.store.server_id.clone();
+        broadcast_devices(&st);
+        let devices = device_list(&st, None);
+        (store_snap, server_id, devices)
+    };
     drop(st);
+    save_store(&inner.store_path, &store_snap);
 
     let _ = app.emit_to(MAIN_WINDOW_LABEL, "sync:devices", devices);
     let resp = json!({
@@ -794,29 +815,59 @@ fn broadcast_devices(st: &SyncState) {
 }
 
 fn broadcast_devices_except(st: &SyncState, skip_id: Option<&str>) {
+    if st.streams.is_empty() {
+        return;
+    }
+    let serialized: Vec<(&str, String)> = st
+        .store
+        .devices
+        .iter()
+        .filter_map(|d| {
+            let status = DeviceStatus {
+                id: d.id.clone(),
+                name: d.name.clone(),
+                platform: d.platform.clone(),
+                online: st.streams.contains_key(&d.id),
+                state: st.device_states.get(&d.id).cloned(),
+            };
+            serde_json::to_string(&status)
+                .ok()
+                .map(|s| (d.id.as_str(), s))
+        })
+        .collect();
     for (id, conn) in &st.streams {
         if Some(id.as_str()) == skip_id {
             continue;
         }
-        let peers = device_list(st, Some(id));
-        let frame = sse_frame(
-            "devices",
-            &serde_json::to_string(&peers).unwrap_or_else(|_| "[]".to_string()),
-        );
+        let mut json = String::with_capacity(64);
+        json.push('[');
+        let mut first = true;
+        for (dev_id, entry) in &serialized {
+            if *dev_id == id.as_str() {
+                continue;
+            }
+            if !first {
+                json.push(',');
+            }
+            first = false;
+            json.push_str(entry);
+        }
+        json.push(']');
+        let frame = sse_frame("devices", &json);
         let _ = conn.tx.send(frame);
     }
 }
 
-fn build_status(host_name: &str, st: &SyncState) -> SyncStatus {
+fn build_status(host_name: &str, enabled: bool, port: u16, devices: Vec<DeviceStatus>) -> SyncStatus {
     SyncStatus {
-        enabled: st.enabled,
+        enabled,
         host_name: host_name.to_string(),
-        addresses: if st.enabled && st.port > 0 {
-            addresses_with_port(st.port)
+        addresses: if enabled && port > 0 {
+            addresses_with_port(port)
         } else {
             Vec::new()
         },
-        devices: device_list(st, None),
+        devices,
     }
 }
 
@@ -845,7 +896,19 @@ fn push_unique_ip(out: &mut Vec<std::net::Ipv4Addr>, ip: std::net::Ipv4Addr) {
     }
 }
 
+const IP_CACHE_TTL: Duration = Duration::from_secs(10);
+
 fn addresses_with_port(port: u16) -> Vec<String> {
+    static IP_CACHE: OnceLock<Mutex<Option<(Instant, Vec<std::net::Ipv4Addr>)>>> = OnceLock::new();
+    let cache = IP_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((fetched_at, ref ips)) = *guard {
+            if fetched_at.elapsed() < IP_CACHE_TTL {
+                return ips.iter().map(|ip| format!("{ip}:{port}")).collect();
+            }
+        }
+    }
+
     let mut ips: Vec<std::net::Ipv4Addr> = Vec::new();
 
     #[cfg(target_os = "macos")]
@@ -920,7 +983,11 @@ fn addresses_with_port(port: u16) -> Vec<String> {
     }
 
     ips.sort_by_key(|ip| if is_lan_v4(*ip) { 0 } else { 1 });
-    ips.into_iter().map(|ip| format!("{ip}:{port}")).collect()
+    let result = ips.iter().map(|ip| format!("{ip}:{port}")).collect();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((Instant::now(), ips));
+    }
+    result
 }
 
 fn resolve_host_name() -> String {

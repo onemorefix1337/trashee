@@ -914,7 +914,7 @@ async fn player_sync_queue(
     let sender = window.label();
     for label in app.webview_windows().keys() {
         if label != sender {
-            let _ = app.emit_to(label, "player:snapshot", snapshot.clone());
+            let _ = app.emit_to(label, "player:snapshot", &snapshot);
         }
     }
     Ok(())
@@ -1311,22 +1311,28 @@ async fn track_download(
     let ext = cached
         .extension()
         .and_then(|e| e.to_str())
-        .unwrap_or("mp3");
-    let dl_dir = downloads_dir();
-    fs::create_dir_all(&dl_dir).map_err(|e| format!("Failed to create downloads dir: {e}"))?;
+        .unwrap_or("mp3")
+        .to_string();
     let base_name = if artists.is_empty() {
         title
     } else {
         format!("{} - {}", artists.join(", "), title)
     };
     let safe = safe_file_name(&base_name, 120);
-    let mut target = dl_dir.join(format!("{safe}.{ext}"));
-    let mut n = 2;
-    while target.exists() {
-        target = dl_dir.join(format!("{safe} ({n}).{ext}"));
-        n += 1;
-    }
-    fs::copy(&cached, &target).map_err(|e| format!("Copy failed: {e}"))?;
+    let target = tokio::task::spawn_blocking(move || -> Result<std::path::PathBuf, String> {
+        let dl_dir = downloads_dir();
+        fs::create_dir_all(&dl_dir).map_err(|e| format!("Failed to create downloads dir: {e}"))?;
+        let mut target = dl_dir.join(format!("{safe}.{ext}"));
+        let mut n = 2;
+        while target.exists() {
+            target = dl_dir.join(format!("{safe} ({n}).{ext}"));
+            n += 1;
+        }
+        fs::copy(&cached, &target).map_err(|e| format!("Copy failed: {e}"))?;
+        Ok(target)
+    })
+    .await
+    .map_err(|e| format!("Copy task failed: {e}"))??;
     Ok(target.to_string_lossy().to_string())
 }
 
@@ -2319,7 +2325,9 @@ pub fn run() {
                         return;
                     }
                     if let Some((local_path, mime)) = offline.cover_of(&decoded_path, &size) {
-                        if let Ok(bytes) = fs::read(local_path) {
+                        if let Ok(Ok(bytes)) =
+                            tokio::task::spawn_blocking(move || fs::read(local_path)).await
+                        {
                             let resp = tauri::http::Response::builder()
                                 .status(200)
                                 .header("Content-Type", mime)

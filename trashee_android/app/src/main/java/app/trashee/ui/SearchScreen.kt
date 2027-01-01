@@ -53,6 +53,8 @@ import app.trashee.data.CollectionRef
 import app.trashee.data.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private sealed interface SearchState {
     data object Idle : SearchState
@@ -102,7 +104,9 @@ private fun ArtistSearchCard(artist: ArtistInfo, onClick: () -> Unit) {
 @Composable
 fun SearchScreen(padding: PaddingValues) {
     val app = LocalApp.current
-    val ui by app.engine.ui.collectAsState()
+    val active by remember(app.engine) {
+        app.engine.ui.map { ActiveTrack(it.track?.id, it.playing) }.distinctUntilChanged()
+    }.collectAsState(initial = app.engine.ui.value.let { ActiveTrack(it.track?.id, it.playing) })
     var query by rememberSaveable { mutableStateOf("") }
     var state by remember { mutableStateOf<SearchState>(SearchState.Idle) }
     val focus = LocalFocusManager.current
@@ -226,7 +230,7 @@ fun SearchScreen(padding: PaddingValues) {
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.padding(bottom = 12.dp),
                                 ) {
-                                    items(s.artists, key = { it.id }) { artist ->
+                                    items(s.artists, key = { it.id }, contentType = { "artist" }) { artist ->
                                         ArtistSearchCard(artist) {
                                             focus.clearFocus()
                                             nav.push(Route.Collection(CollectionRef.ArtistRef(artist.id)))
@@ -246,10 +250,10 @@ fun SearchScreen(padding: PaddingValues) {
                                 }
                             }
                         }
-                        itemsIndexed(s.tracks, key = { i, t -> "${t.id}#$i" }) { index, track ->
+                        itemsIndexed(s.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { index, track ->
                             TrackRow(
                                 track, index,
-                                active = ui.track?.id == track.id, playing = ui.playing,
+                                active = active.id == track.id, playing = active.playing,
                                 onClick = { focus.clearFocus(); app.engine.playTracks(s.tracks, index) },
                                 trailing = { LikeButton(track, iconSize = 22.dp, box = 40.dp) },
                             )

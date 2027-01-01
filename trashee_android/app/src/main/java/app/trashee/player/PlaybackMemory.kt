@@ -25,14 +25,14 @@ class PlaybackMemory(context: Context) {
     private val prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Encodes now, writes where the caller says (a background thread, normally); the place counts from the kept part. */
+    /** Encodes and writes where the caller says (a background thread, normally); the place counts from the kept part. */
     fun saveQueue(queue: List<Track>, index: Int, write: (() -> Unit) -> Unit) {
         if (queue.isEmpty()) return
         val from = (index - KEPT_BEHIND).coerceAtLeast(0).coerceAtMost((queue.size - KEPT_TOTAL).coerceAtLeast(0))
         val kept = queue.subList(from, minOf(queue.size, from + KEPT_TOTAL)).toList()
         prefs.edit().putInt("keptFrom", from).apply()
-        val text = json.encodeToString(KeptQueue.serializer(), KeptQueue(kept))
         write {
+            val text = json.encodeToString(KeptQueue.serializer(), KeptQueue(kept))
             val temp = File(file.parentFile, "playback.json.tmp")
             temp.writeText(text)
             if (!temp.renameTo(file)) {

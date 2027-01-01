@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type JSX,
@@ -244,7 +245,10 @@ export default function Sidebar({
   const effectiveCollapsed = collapsed && !isHorizontal
   const [navDragFrom, setNavDragFrom] = useState<SidebarNavId | null>(null)
   const [navDragOver, setNavDragOver] = useState<SidebarNavId | null>(null)
-  const visibleNavIds = sidebarOrder.filter((id) => !sidebarHidden.includes(id))
+  const visibleNavIds = useMemo(
+    () => sidebarOrder.filter((id) => !sidebarHidden.includes(id)),
+    [sidebarOrder, sidebarHidden]
+  )
   const reorderNav = (from: SidebarNavId, to: SidebarNavId): void => {
     if (from === to) return
     const next = [...sidebarOrder]

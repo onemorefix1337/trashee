@@ -82,7 +82,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  will-change: transform, opacity;
 }
 
 .window-shell {
@@ -93,7 +92,6 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.085);
   overflow: hidden;
   position: relative;
-  will-change: transform, opacity;
   transition:
     border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.24s ease;
@@ -102,6 +100,7 @@ body {
 .window-shell.boot-animating {
   width: 100vw;
   height: 100vh;
+  will-change: transform, opacity;
   transition:
     width 0.64s cubic-bezier(0.16, 1, 0.3, 1),
     height 0.64s cubic-bezier(0.16, 1, 0.3, 1),
@@ -704,7 +703,6 @@ input:focus-visible {
   );
   opacity: 0.55;
   transition: opacity 1.4s ease;
-  will-change: transform;
 }
 .ambient span:nth-child(1) {
   width: 640px;
@@ -729,6 +727,7 @@ input:focus-visible {
 }
 .ambient.live span {
   opacity: 0.95;
+  will-change: transform;
 }
 .ambient::after {
   content: '';
@@ -3760,10 +3759,12 @@ textarea {
 :root[data-density='compact'] .row {
   padding-top: 4px;
   padding-bottom: 4px;
+  contain-intrinsic-size: auto 44px;
 }
 :root[data-density='comfortable'] .row {
   padding-top: 10px;
   padding-bottom: 10px;
+  contain-intrinsic-size: auto 68px;
 }
 
 /* Lyrics customization */

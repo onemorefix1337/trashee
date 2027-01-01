@@ -1,4 +1,4 @@
-import { useRef, type JSX, type ReactNode } from 'react'
+import { useMemo, useRef, type JSX, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import {
   BUILTIN_LAYOUT_PRESETS,
@@ -71,7 +71,71 @@ const ICON_OPTIONS: { value: AppIconTheme; label: string }[] = [
 ]
 
 export default function CustomizationSection(): JSX.Element {
-  const s = useSettings((st) => st)
+  const accentMode = useSettings((st) => st.accentMode)
+  const fixedAccent = useSettings((st) => st.fixedAccent)
+  const bgMode = useSettings((st) => st.bgMode)
+  const bgCustomUrl = useSettings((st) => st.bgCustomUrl)
+  const glassOpacity = useSettings((st) => st.glassOpacity)
+  const glassBlurPx = useSettings((st) => st.glassBlurPx)
+  const uiRadius = useSettings((st) => st.uiRadius)
+  const glassBorder = useSettings((st) => st.glassBorder)
+  const uiFont = useSettings((st) => st.uiFont)
+  const listDensity = useSettings((st) => st.listDensity)
+  const coverAnim = useSettings((st) => st.coverAnim)
+  const lyricsSize = useSettings((st) => st.lyricsSize)
+  const lyricsAlign = useSettings((st) => st.lyricsAlign)
+  const lyricsStyle = useSettings((st) => st.lyricsStyle)
+  const playerHiddenActions = useSettings((st) => st.playerHiddenActions)
+  const uiSoundPack = useSettings((st) => st.uiSoundPack)
+  const customStartupSound = useSettings((st) => st.customStartupSound)
+  const doubleClickTrackAction = useSettings((st) => st.doubleClickTrackAction)
+  const doubleClickCoverAction = useSettings((st) => st.doubleClickCoverAction)
+  const appIconTheme = useSettings((st) => st.appIconTheme)
+  const notchHoverDelayMs = useSettings((st) => st.notchHoverDelayMs)
+  const notchShowArt = useSettings((st) => st.notchShowArt)
+  const notchShowSpectrum = useSettings((st) => st.notchShowSpectrum)
+  const notchShowTimer = useSettings((st) => st.notchShowTimer)
+  const notchShowLike = useSettings((st) => st.notchShowLike)
+  const newYearTheme = useSettings((st) => st.newYearTheme)
+  const weatherMode = useSettings((st) => st.weatherMode)
+  const weatherGeoConsent = useSettings((st) => st.weatherGeoConsent)
+  const weatherCity = useSettings((st) => st.weatherCity)
+  const s = {
+    accentMode,
+    fixedAccent,
+    bgMode,
+    bgCustomUrl,
+    glassOpacity,
+    glassBlurPx,
+    uiRadius,
+    glassBorder,
+    uiFont,
+    listDensity,
+    coverAnim,
+    lyricsSize,
+    lyricsAlign,
+    lyricsStyle,
+    playerHiddenActions,
+    uiSoundPack,
+    customStartupSound,
+    doubleClickTrackAction,
+    doubleClickCoverAction,
+    appIconTheme,
+    notchHoverDelayMs,
+    notchShowArt,
+    notchShowSpectrum,
+    notchShowTimer,
+    notchShowLike,
+    newYearTheme,
+    weatherMode,
+    weatherGeoConsent,
+    weatherCity
+  }
+  const cachedWeather = useMemo(() => {
+    void weatherMode
+    void weatherCity
+    return readCachedWeather()
+  }, [weatherMode, weatherCity])
   const bgFileRef = useRef<HTMLInputElement>(null)
   const soundFileRef = useRef<HTMLInputElement>(null)
 
@@ -521,9 +585,8 @@ export default function CustomizationSection(): JSX.Element {
         <Row
           title="Погодные эффекты"
           hint={(() => {
-            const cached = readCachedWeather()
-            if (s.weatherMode === 'auto' && cached) {
-              return `Сейчас: ${cached.city} · ${cached.tempC > 0 ? `+${cached.tempC}` : cached.tempC}°C · ${cached.label}`
+            if (s.weatherMode === 'auto' && cachedWeather) {
+              return `Сейчас: ${cachedWeather.city} · ${cachedWeather.tempC > 0 ? `+${cachedWeather.tempC}` : cachedWeather.tempC}°C · ${cachedWeather.label}`
             }
             if (s.weatherMode === 'auto' && s.weatherGeoConsent === 'denied') {
               return 'Геолокация отключена — укажи город вручную или выбери эффект.'

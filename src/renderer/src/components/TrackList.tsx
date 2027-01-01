@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Track } from '../../../shared/types'
 import { artistNames, coverUrl, formatTime } from '../lib/cover'
@@ -42,7 +42,7 @@ function Equalizer(): JSX.Element {
   )
 }
 
-function Row({
+const Row = memo(function Row({
   track,
   index,
   active,
@@ -226,7 +226,7 @@ function Row({
       <TrackMenu track={track} point={menu} onClose={closeMenu} />
     </motion.div>
   )
-}
+})
 
 export default function TrackList({
   tracks,
@@ -240,9 +240,39 @@ export default function TrackList({
 }: Props): JSX.Element {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<number | null>(null)
+  const dragFromRef = useRef<number | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const previewTimerRef = useRef<number | null>(null)
   const previewActiveRef = useRef(false)
+
+  const handleDragStart = useCallback((i: number) => {
+    dragFromRef.current = i
+    setDragFrom(i)
+    setDragOver(i)
+  }, [])
+
+  const handleDragOver = useCallback((i: number) => {
+    setDragOver(i)
+  }, [])
+
+  const handleDrop = useCallback(
+    (to: number) => {
+      const from = dragFromRef.current
+      if (from !== null && from !== to) {
+        onReorder?.(from, to)
+      }
+      dragFromRef.current = null
+      setDragFrom(null)
+      setDragOver(null)
+    },
+    [onReorder]
+  )
+
+  const handleDragEnd = useCallback(() => {
+    dragFromRef.current = null
+    setDragFrom(null)
+    setDragOver(null)
+  }, [])
 
   const stopPreview = useCallback(() => {
     if (previewTimerRef.current !== null) {
@@ -272,12 +302,14 @@ export default function TrackList({
 
   useEffect(() => stopPreview, [stopPreview])
   // The same track can be queued twice, so keys carry the occurrence number.
-  const seen = new Map<string, number>()
-  const items = tracks.map((track, index) => {
-    const occurrence = seen.get(track.id) ?? 0
-    seen.set(track.id, occurrence + 1)
-    return { track, index, key: `${track.id}#${occurrence}` }
-  })
+  const items = useMemo(() => {
+    const seen = new Map<string, number>()
+    return tracks.map((track, index) => {
+      const occurrence = seen.get(track.id) ?? 0
+      seen.set(track.id, occurrence + 1)
+      return { track, index, key: `${track.id}#${occurrence}` }
+    })
+  }, [tracks])
 
   return (
     <div className="track-list">
@@ -294,22 +326,10 @@ export default function TrackList({
             onMoveUp={onMoveUp}
             draggable={Boolean(onReorder)}
             dragOver={dragOver === index && dragFrom !== null && dragFrom !== index}
-            onDragStart={(i) => {
-              setDragFrom(i)
-              setDragOver(i)
-            }}
-            onDragOver={(i) => setDragOver(i)}
-            onDrop={(to) => {
-              if (dragFrom !== null && dragFrom !== to) {
-                onReorder?.(dragFrom, to)
-              }
-              setDragFrom(null)
-              setDragOver(null)
-            }}
-            onDragEnd={() => {
-              setDragFrom(null)
-              setDragOver(null)
-            }}
+            onDragStart={handleDragStart}
+            onDragOver={handleDragOver}
+            onDrop={handleDrop}
+            onDragEnd={handleDragEnd}
             previewing={previewId === track.id}
             onHoverEnter={enablePreview && index !== activeIndex ? startPreviewHover : undefined}
             onHoverLeave={enablePreview ? stopPreview : undefined}

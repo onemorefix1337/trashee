@@ -83,6 +83,118 @@ impl DspSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BassMode {
+    Natural,
+    PureSub,
+    Subwoofer,
+}
+
+impl BassMode {
+    fn from_str(s: &str) -> Self {
+        match s {
+            "pure_sub" => Self::PureSub,
+            "subwoofer" => Self::Subwoofer,
+            _ => Self::Natural,
+        }
+    }
+}
+
+/// Precomputed DSP parameters derived from `DspSettings` and sample rate,
+/// avoiding per-sample string matching and `powf` calls on the audio thread.
+#[derive(Debug, Clone, Copy)]
+pub struct PreparedDsp {
+    enabled: bool,
+    bass_enabled: bool,
+    bass_mono: bool,
+    bass_mode: BassMode,
+    bass_active: bool,
+    bass_alpha: f32,
+    bass_boost: f32,
+    clarity_active: bool,
+    clarity_alpha: f32,
+    clarity_boost: f32,
+    tube_active: bool,
+    tube_drive: f32,
+    tube_norm: f32,
+    tube_mix: f32,
+    width_active: bool,
+    stereo_width: f32,
+    crossfeed_active: bool,
+    cf_alpha: f32,
+    cf_mix: f32,
+    reverb_active: bool,
+    reverb_feedback: f32,
+    reverb_damp: f32,
+    reverb_mix: f32,
+    normalize_enabled: bool,
+    output_gain_active: bool,
+    output_gain: f32,
+    pan_active: bool,
+    pan_l: f32,
+    pan_r: f32,
+    limiter_enabled: bool,
+}
+
+impl Default for PreparedDsp {
+    fn default() -> Self {
+        Self::from_settings(&DspSettings::default(), 44_100.0)
+    }
+}
+
+impl PreparedDsp {
+    pub fn from_settings(cfg: &DspSettings, sample_rate: f32) -> Self {
+        let sr = sample_rate.max(8000.0);
+        let tube_drive = 1.0 + cfg.tube_drive * 3.8;
+        let pan_l = (1.0 - cfg.pan).clamp(0.0, 1.0);
+        let pan_r = (1.0 + cfg.pan).clamp(0.0, 1.0);
+        Self {
+            enabled: cfg.enabled,
+            bass_enabled: cfg.bass_enabled,
+            bass_mono: cfg.bass_mono,
+            bass_mode: BassMode::from_str(&cfg.bass_mode),
+            bass_active: cfg.bass_enabled && cfg.bass_gain_db > 0.05,
+            bass_alpha: (2.0 * PI * cfg.bass_freq_hz / sr).clamp(0.001, 0.45),
+            bass_boost: if cfg.bass_enabled && cfg.bass_gain_db > 0.05 {
+                10.0_f32.powf(cfg.bass_gain_db / 20.0) - 1.0
+            } else {
+                0.0
+            },
+            clarity_active: cfg.clarity_enabled && cfg.clarity_gain_db > 0.05,
+            clarity_alpha: (2.0 * PI * 3200.0 / sr).clamp(0.05, 0.85),
+            clarity_boost: if cfg.clarity_enabled && cfg.clarity_gain_db > 0.05 {
+                (10.0_f32.powf(cfg.clarity_gain_db / 20.0) - 1.0) * 0.55
+            } else {
+                0.0
+            },
+            tube_active: cfg.tube_enabled && cfg.tube_mix > 0.01,
+            tube_drive,
+            tube_norm: tube_drive.tanh().max(0.1),
+            tube_mix: cfg.tube_mix,
+            width_active: (cfg.stereo_width - 1.0).abs() > 0.01,
+            stereo_width: cfg.stereo_width,
+            crossfeed_active: cfg.crossfeed_enabled && cfg.crossfeed_level > 0.01,
+            cf_alpha: (2.0 * PI * 720.0 / sr).clamp(0.01, 0.35),
+            cf_mix: cfg.crossfeed_level * 0.42,
+            reverb_active: cfg.reverb_enabled && cfg.reverb_mix > 0.01,
+            reverb_feedback: 0.52 + cfg.reverb_room * 0.38,
+            reverb_damp: 0.12 + cfg.reverb_damp * 0.58,
+            reverb_mix: cfg.reverb_mix,
+            normalize_enabled: cfg.normalize_enabled,
+            output_gain_active: cfg.output_gain_db.abs() > 0.05,
+            output_gain: if cfg.output_gain_db.abs() > 0.05 {
+                10.0_f32.powf(cfg.output_gain_db / 20.0)
+            } else {
+                1.0
+            },
+            pan_active: cfg.pan.abs() > 0.01,
+            pan_l,
+            pan_r,
+            limiter_enabled: cfg.limiter_enabled,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct OnePoleFilter {
     lp: f32,
@@ -172,6 +284,7 @@ impl Allpass {
 
 /// Real-time stereo DSP processor running inside the audio decoding thread.
 pub struct DspProcessor {
+    #[allow(dead_code)]
     sample_rate: f32,
     bass_lp_l: OnePoleFilter,
     bass_lp_r: OnePoleFilter,
@@ -239,40 +352,54 @@ impl DspProcessor {
         }
     }
 
+    #[allow(dead_code)]
     #[inline]
-    pub fn process_stereo(&mut self, mut l: f32, mut r: f32, cfg: &DspSettings) -> (f32, f32) {
+    pub fn process_stereo(&mut self, l: f32, r: f32, cfg: &DspSettings) -> (f32, f32) {
         if !cfg.enabled {
+            return (l, r);
+        }
+        let prepared = PreparedDsp::from_settings(cfg, self.sample_rate);
+        self.process_stereo_prepared(l, r, &prepared)
+    }
+
+    #[inline]
+    pub fn process_stereo_prepared(
+        &mut self,
+        mut l: f32,
+        mut r: f32,
+        p: &PreparedDsp,
+    ) -> (f32, f32) {
+        if !p.enabled {
             return (l, r);
         }
 
         // Bass enhancement & optional mono summing below crossover frequency.
-        if cfg.bass_enabled || cfg.bass_mono {
-            let alpha = (2.0 * PI * cfg.bass_freq_hz / self.sample_rate).clamp(0.001, 0.45);
-            let mut low_l = self.bass_lp_l.process_lp(l, alpha);
-            let mut low_r = self.bass_lp_r.process_lp(r, alpha);
-            if cfg.bass_mono {
+        if p.bass_enabled || p.bass_mono {
+            let mut low_l = self.bass_lp_l.process_lp(l, p.bass_alpha);
+            let mut low_r = self.bass_lp_r.process_lp(r, p.bass_alpha);
+            if p.bass_mono {
                 let mid_low = 0.5 * (low_l + low_r);
                 l = (l - low_l) + mid_low;
                 r = (r - low_r) + mid_low;
                 low_l = mid_low;
                 low_r = mid_low;
             }
-            if cfg.bass_enabled && cfg.bass_gain_db > 0.05 {
-                let boost = 10.0_f32.powf(cfg.bass_gain_db / 20.0) - 1.0;
-                match cfg.bass_mode.as_str() {
-                    "pure_sub" => {
+            if p.bass_active {
+                let boost = p.bass_boost;
+                match p.bass_mode {
+                    BassMode::PureSub => {
                         let sub_l = (low_l * 1.45).tanh() * 0.85;
                         let sub_r = (low_r * 1.45).tanh() * 0.85;
                         l += sub_l * boost;
                         r += sub_r * boost;
                     }
-                    "subwoofer" => {
+                    BassMode::Subwoofer => {
                         let harm_l = low_l + 0.35 * (low_l * 2.1).tanh();
                         let harm_r = low_r + 0.35 * (low_r * 2.1).tanh();
                         l += harm_l * boost * 0.72;
                         r += harm_r * boost * 0.72;
                     }
-                    _ => {
+                    BassMode::Natural => {
                         l += low_l * boost;
                         r += low_r * boost;
                     }
@@ -281,47 +408,44 @@ impl DspProcessor {
         }
 
         // High-frequency clarity / harmonic exciter.
-        if cfg.clarity_enabled && cfg.clarity_gain_db > 0.05 {
-            let alpha = (2.0 * PI * 3200.0 / self.sample_rate).clamp(0.05, 0.85);
-            let hi_l = l - self.clarity_lp_l.process_lp(l, alpha);
-            let hi_r = r - self.clarity_lp_r.process_lp(r, alpha);
-            let boost = (10.0_f32.powf(cfg.clarity_gain_db / 20.0) - 1.0) * 0.55;
-            l += (hi_l * 1.35).tanh() * boost;
-            r += (hi_r * 1.35).tanh() * boost;
+        if p.clarity_active {
+            let hi_l = l - self.clarity_lp_l.process_lp(l, p.clarity_alpha);
+            let hi_r = r - self.clarity_lp_r.process_lp(r, p.clarity_alpha);
+            l += (hi_l * 1.35).tanh() * p.clarity_boost;
+            r += (hi_r * 1.35).tanh() * p.clarity_boost;
         }
 
         // Soft tube/tape saturation (warm even-ish harmonics).
-        if cfg.tube_enabled && cfg.tube_mix > 0.01 {
-            let drive = 1.0 + cfg.tube_drive * 3.8;
-            let norm = drive.tanh().max(0.1);
+        if p.tube_active {
+            let drive = p.tube_drive;
+            let norm = p.tube_norm;
             let sat_l = ((l * drive + 0.08 * l * l.abs()).tanh()) / norm;
             let sat_r = ((r * drive + 0.08 * r * r.abs()).tanh()) / norm;
-            l = l * (1.0 - cfg.tube_mix) + sat_l * cfg.tube_mix;
-            r = r * (1.0 - cfg.tube_mix) + sat_r * cfg.tube_mix;
+            l = l * (1.0 - p.tube_mix) + sat_l * p.tube_mix;
+            r = r * (1.0 - p.tube_mix) + sat_r * p.tube_mix;
         }
 
         // Mid/Side stereo imager.
-        if (cfg.stereo_width - 1.0).abs() > 0.01 {
+        if p.width_active {
             let mid = 0.5 * (l + r);
-            let side = 0.5 * (l - r) * cfg.stereo_width;
+            let side = 0.5 * (l - r) * p.stereo_width;
             l = mid + side;
             r = mid - side;
         }
 
         // Headphone fatigue-relief crossfeed (low-passed opposite channel blend).
-        if cfg.crossfeed_enabled && cfg.crossfeed_level > 0.01 {
-            let alpha = (2.0 * PI * 720.0 / self.sample_rate).clamp(0.01, 0.35);
-            let x_l = self.cf_lp_l.process_lp(l, alpha);
-            let x_r = self.cf_lp_r.process_lp(r, alpha);
-            let mix = cfg.crossfeed_level * 0.42;
+        if p.crossfeed_active {
+            let x_l = self.cf_lp_l.process_lp(l, p.cf_alpha);
+            let x_r = self.cf_lp_r.process_lp(r, p.cf_alpha);
+            let mix = p.cf_mix;
             l = l * (1.0 - mix * 0.45) + x_r * mix;
             r = r * (1.0 - mix * 0.45) + x_l * mix;
         }
 
         // Stereo Schroeder reverberation.
-        if cfg.reverb_enabled && cfg.reverb_mix > 0.01 {
-            let feedback = 0.52 + cfg.reverb_room * 0.38;
-            let damp = 0.12 + cfg.reverb_damp * 0.58;
+        if p.reverb_active {
+            let feedback = p.reverb_feedback;
+            let damp = p.reverb_damp;
             let in_l = l * 0.22;
             let in_r = r * 0.22;
             let mut wet_l = 0.0;
@@ -334,13 +458,13 @@ impl DspProcessor {
                 wet_l = self.allpass_l[i].process(wet_l);
                 wet_r = self.allpass_r[i].process(wet_r);
             }
-            let wet = cfg.reverb_mix;
+            let wet = p.reverb_mix;
             l = l * (1.0 - wet * 0.35) + wet_l * wet * 0.45;
             r = r * (1.0 - wet * 0.35) + wet_r * wet * 0.45;
         }
 
         // Gentle automatic loudness leveling (AGC / RMS envelope).
-        if cfg.normalize_enabled {
+        if p.normalize_enabled {
             let peak = l.abs().max(r.abs());
             let coeff = if peak > self.norm_env { 0.004 } else { 0.00018 };
             self.norm_env += coeff * (peak - self.norm_env);
@@ -351,20 +475,17 @@ impl DspProcessor {
         }
 
         // Master output gain & stereo balance pan.
-        if cfg.output_gain_db.abs() > 0.05 {
-            let g = 10.0_f32.powf(cfg.output_gain_db / 20.0);
-            l *= g;
-            r *= g;
+        if p.output_gain_active {
+            l *= p.output_gain;
+            r *= p.output_gain;
         }
-        if cfg.pan.abs() > 0.01 {
-            let pan_l = (1.0 - cfg.pan).clamp(0.0, 1.0);
-            let pan_r = (1.0 + cfg.pan).clamp(0.0, 1.0);
-            l *= pan_l;
-            r *= pan_r;
+        if p.pan_active {
+            l *= p.pan_l;
+            r *= p.pan_r;
         }
 
         // Transparent soft limiter to prevent digital clipping.
-        if cfg.limiter_enabled {
+        if p.limiter_enabled {
             l = soft_limit(l);
             r = soft_limit(r);
         }

@@ -1,18 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import { motion } from 'motion/react'
 import { LYRIC_LEAD_SECONDS, activeLine, karaokeWords } from '../../../shared/lrc'
 import type { Lyrics, Track } from '../../../shared/types'
 import { cachedLyrics, loadLyrics, subscribeLyrics } from '../lib/lyrics'
 import { isTauri } from '../lib/tauri-bridge'
 import { seek, usePlayer } from '../store/player'
-import { updateSettings, useSettings } from '../store/settings'
+import { getSettings, updateSettings, useSettings } from '../store/settings'
 import {
   cancelWhisperTranscription,
   getWhisperStatus,
   transcribeWithWhisper,
   useWhisper
 } from '../store/whisper'
-import QuoteCardDialog from './QuoteCardDialog'
+const QuoteCardDialog = lazy(() => import('./QuoteCardDialog'))
 
 const USER_SCROLL_PAUSE_MS = 3500
 
@@ -70,11 +70,10 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
   const lyricsSize = useSettings((s) => s.lyricsSize)
   const lyricsAlign = useSettings((s) => s.lyricsAlign)
   const lyricsStyle = useSettings((s) => s.lyricsStyle)
-  const lyricsOffsets = useSettings((s) => s.lyricsOffsets)
-  const offsetSec = lyricsOffsets[track.id] ?? 0
+  const offsetSec = useSettings((s) => s.lyricsOffsets[track.id] ?? 0)
   const shiftOffset = (delta: number): void => {
     const nextVal = Math.max(-10, Math.min(10, Math.round((offsetSec + delta) * 10) / 10))
-    const nextMap = { ...lyricsOffsets }
+    const nextMap = { ...getSettings().lyricsOffsets }
     if (Math.abs(nextVal) < 0.001) delete nextMap[track.id]
     else nextMap[track.id] = nextVal
     updateSettings({ lyricsOffsets: nextMap })
@@ -384,12 +383,16 @@ export default function LyricsPanel({ track }: { track: Track }): JSX.Element {
           </div>
         </div>
       )}
-      <QuoteCardDialog
-        open={quoteOpen}
-        track={track}
-        lines={quoteLines}
-        onClose={() => setQuoteOpen(false)}
-      />
+      {quoteOpen && (
+        <Suspense fallback={null}>
+          <QuoteCardDialog
+            open={quoteOpen}
+            track={track}
+            lines={quoteLines}
+            onClose={() => setQuoteOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

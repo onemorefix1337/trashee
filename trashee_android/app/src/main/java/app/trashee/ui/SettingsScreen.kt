@@ -25,7 +25,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,8 +77,11 @@ private fun CacheCard() {
 
     // Sizes change when a collection starts or finishes saving, not on every track.
     LaunchedEffect(saved, progress.isEmpty(), reload) {
-        streamBytes = app.caches.streamBytes()
-        offlineBytes = app.caches.offlineBytes()
+        val (s, o) = withContext(Dispatchers.IO) {
+            app.caches.streamBytes() to app.caches.offlineBytes()
+        }
+        streamBytes = s
+        offlineBytes = o
     }
 
     Card("Кеш и загрузки") {
@@ -92,7 +97,12 @@ private fun CacheCard() {
             )
         }
         InfoRow("Кеш прослушанного", formatBytes(streamBytes), "Самые старые удаляются сами, когда набирается 400 МБ.")
-        if (streamBytes > 0) SecondaryButton("Очистить кеш") { app.caches.clearStream(); reload += 1 }
+        if (streamBytes > 0) SecondaryButton("Очистить кеш") {
+            scope.launch {
+                withContext(Dispatchers.IO) { app.caches.clearStream() }
+                reload += 1
+            }
+        }
         InfoRow(
             "Сохранено офлайн",
             "${if (saved.isNotEmpty()) "${saved.size} · " else ""}${formatBytes(offlineBytes)}",

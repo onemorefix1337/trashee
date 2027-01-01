@@ -142,8 +142,11 @@ fun Cover(
             .border(1.dp, Palette.GlassRim, shape),
     ) {
         if (coverUri != null) {
+            val request = remember(context, coverUri, size) {
+                ImageRequest.Builder(context).data(coverUrl(coverUri, size)).crossfade(350).build()
+            }
             AsyncImage(
-                model = ImageRequest.Builder(context).data(coverUrl(coverUri, size)).crossfade(350).build(),
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

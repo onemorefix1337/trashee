@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.trashee.R
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun PlayPauseIcon(playing: Boolean, size: androidx.compose.ui.unit.Dp, tint: androidx.compose.ui.graphics.Color) {
@@ -133,9 +135,11 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
 private fun MiniProgress(modifier: Modifier) {
     val engine = LocalApp.current.engine
     val position by engine.position.collectAsState()
-    val ui by engine.ui.collectAsState()
+    val durationMs by remember(engine) {
+        engine.ui.map { it.durationMs }.distinctUntilChanged()
+    }.collectAsState(initial = engine.ui.value.durationMs)
     val accent = LocalAccent.current
-    val fraction = if (ui.durationMs > 0) (position.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
+    val fraction = if (durationMs > 0) (position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     Box(
         modifier
             .fillMaxWidth()

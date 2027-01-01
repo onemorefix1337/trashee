@@ -21,8 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +48,9 @@ fun PlaylistCard(coverUri: String?, title: String, subtitle: String, modifier: M
 fun LibraryScreen(padding: PaddingValues) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val ui by app.engine.ui.collectAsState()
+    val active by remember(app.engine) {
+        app.engine.ui.map { ActiveTrack(it.track?.id, it.playing) }.distinctUntilChanged()
+    }.collectAsState(initial = app.engine.ui.value.let { ActiveTrack(it.track?.id, it.playing) })
     val liked by app.repo.liked.collectAsState()
     val playlists by app.repo.playlists.collectAsState()
     val failed by app.repo.libraryFailed.collectAsState()
@@ -74,9 +79,9 @@ fun LibraryScreen(padding: PaddingValues) {
                                 extra = { SaveOfflineButton(null, "Мне нравится") },
                             )
                         }
-                        itemsIndexed(tracks, key = { i, t -> "${t.id}#$i" }) { index, track ->
+                        itemsIndexed(tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { index, track ->
                             TrackRow(
-                                track, index, active = ui.track?.id == track.id, playing = ui.playing,
+                                track, index, active = active.id == track.id, playing = active.playing,
                                 onClick = { app.engine.playTracks(tracks, index) },
                                 trailing = { LikeButton(track, iconSize = 22.dp, box = 40.dp) },
                             )
@@ -94,7 +99,7 @@ fun LibraryScreen(padding: PaddingValues) {
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
-                        itemsIndexed(list, key = { index, p -> "${p.key}#$index" }) { index, playlist ->
+                        itemsIndexed(list, key = { _, p -> p.key }, contentType = { _, _ -> "playlist" }) { index, playlist ->
                             PlaylistCard(
                                 playlist.coverUri, playlist.title,
                                 "${trackWord(playlist.trackCount)}${if (playlist.mine || playlist.owner.isEmpty()) "" else " · ${playlist.owner}"}",
